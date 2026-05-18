@@ -27,6 +27,9 @@ enum BaselineAttemptPhase {
   idle,
   restCapture,
   inhaleAndHold,
+  inhaleDeeper,
+  waitingForStability,
+  holdDetected,
   withinRange,
   outOfRange,
   unstableMovement,
@@ -39,9 +42,9 @@ const double defaultHoldEntryVelocityThresholdDegS = 8.0;
 const double defaultHoldReentryVelocityThresholdDegS = 14.0;
 const double defaultHoldExitVarianceMultiplier = 1.5;
 const int defaultHoldDropoutGraceMs = 220;
-const int defaultMaximumHoldStableRequiredMs = 350;
+const int defaultMaximumHoldStableRequiredMs = 700;
 const int defaultMaximumHoldExitRequiredMs = 260;
-const double defaultMaximumHoldEntryVelocityThresholdDegS = 7.0;
+const double defaultMaximumHoldEntryVelocityThresholdDegS = 3.0;
 const double defaultMaximumHoldCandidateVarianceThresholdDeg = 1.7;
 const double defaultMaximumHoldDirectionalExitDeltaDeg = 1.2;
 const double defaultMaximumHoldDirectionalExitVelocityThresholdDegS = 0.8;
@@ -347,6 +350,7 @@ class BaselineThresholdSelection {
   final String motionSensitivitySetting;
   final double stabilityMultiplier;
   final String alertDelaySetting;
+  final double entryDeltaThresholdDeg;
   final int dropoutGraceMs;
   final double? restCenter;
   final double? holdTargetCenter;
@@ -370,6 +374,7 @@ class BaselineThresholdSelection {
     required this.motionSensitivitySetting,
     required this.stabilityMultiplier,
     required this.alertDelaySetting,
+    required this.entryDeltaThresholdDeg,
     required this.dropoutGraceMs,
     required this.restCenter,
     required this.holdTargetCenter,
@@ -395,6 +400,7 @@ class BaselineThresholdSelection {
       'motionSensitivitySetting': motionSensitivitySetting,
       'stabilityMultiplier': stabilityMultiplier,
       'alertDelaySetting': alertDelaySetting,
+      'entryDeltaThresholdDeg': entryDeltaThresholdDeg,
       'dropoutGraceMs': dropoutGraceMs,
       'restCenter': restCenter,
       'holdTargetCenter': holdTargetCenter,
@@ -421,6 +427,8 @@ class BaselineThresholdSelection {
       motionSensitivitySetting: json['motionSensitivitySetting'] as String,
       stabilityMultiplier: (json['stabilityMultiplier'] as num).toDouble(),
       alertDelaySetting: json['alertDelaySetting'] as String,
+      entryDeltaThresholdDeg:
+          (json['entryDeltaThresholdDeg'] as num?)?.toDouble() ?? 2.0,
       dropoutGraceMs: json['dropoutGraceMs'] as int,
       restCenter: (json['restCenter'] as num?)?.toDouble(),
       holdTargetCenter: (json['holdTargetCenter'] as num?)?.toDouble(),
@@ -454,6 +462,9 @@ class BaselineAttemptRecord {
   final int? studyDayIndex;
   final DateTime startTime;
   final DateTime endTime;
+  final double entryDeltaThresholdDeg;
+  final double entryMagnitudeAtHoldDetected;
+  final String holdEntryMethod;
   final double maxHoldDurationSec;
   final double restCenter;
   final double holdTargetCenter;
@@ -472,6 +483,9 @@ class BaselineAttemptRecord {
     required this.studyDayIndex,
     required this.startTime,
     required this.endTime,
+    required this.entryDeltaThresholdDeg,
+    required this.entryMagnitudeAtHoldDetected,
+    required this.holdEntryMethod,
     required this.maxHoldDurationSec,
     required this.restCenter,
     required this.holdTargetCenter,
@@ -492,6 +506,9 @@ class BaselineAttemptRecord {
       'studyDayIndex': studyDayIndex,
       'start_time': startTime.toIso8601String(),
       'end_time': endTime.toIso8601String(),
+      'entry_delta_threshold_deg': entryDeltaThresholdDeg,
+      'entry_magnitude_at_hold_detected': entryMagnitudeAtHoldDetected,
+      'hold_entry_method': holdEntryMethod,
       'max_hold_duration_sec': maxHoldDurationSec,
       'rest_center': restCenter,
       'hold_target_center': holdTargetCenter,
@@ -525,6 +542,26 @@ class BaselineAttemptRecord {
       endTime: DateTime.parse(
         json['end_time'] as String? ?? json['endTime'] as String,
       ),
+      entryDeltaThresholdDeg:
+          (json['entry_delta_threshold_deg'] as num? ??
+                  json['entryDeltaThresholdDeg'] as num? ??
+                  (json['threshold_settings_used']
+                          as Map<String, dynamic>?)?['entryDeltaThresholdDeg']
+                      as num? ??
+                  (json['thresholdSettingsUsed']
+                          as Map<String, dynamic>?)?['entryDeltaThresholdDeg']
+                      as num? ??
+                  2.0)
+              .toDouble(),
+      entryMagnitudeAtHoldDetected:
+          (json['entry_magnitude_at_hold_detected'] as num? ??
+                  json['entryMagnitudeAtHoldDetected'] as num? ??
+                  0.0)
+              .toDouble(),
+      holdEntryMethod:
+          json['hold_entry_method'] as String? ??
+          json['holdEntryMethod'] as String? ??
+          'auto',
       maxHoldDurationSec:
           (json['max_hold_duration_sec'] as num? ??
                   json['maxHoldDurationSec'] as num)
@@ -6182,6 +6219,7 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
   bool _isSyncingRatio = false;
   String _fusionAxis = 'X';
   bool _invertFusionSign = false;
+  double _entryDeltaThresholdDeg = 2.0;
   double _holdBandHalfWidthDeg = 2.0;
   double _stabilityMultiplier = 1.0;
   int _dropoutGraceMs = 500;
@@ -6202,6 +6240,12 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
   double? _baseHoldBandHalfWidthDeg;
   double? _baseRmsThresholdDeg;
   double? _baseVarianceThresholdDeg;
+  double _latestEntryMagnitudeDeg = 0.0;
+  double _latestSignedEntryDeltaDeg = 0.0;
+  bool _latestEntryVelocityOk = false;
+  bool _latestEntryStabilityOk = false;
+  double? _entryMagnitudeAtHoldDetected;
+  String? _holdEntryMethod;
   double _currentTrialElapsedSeconds = 0.0;
   int? _pendingTrialNumber;
   double? _pendingMeasuredDurationSeconds;
@@ -6245,6 +6289,14 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
 
   double get _currentAngleDeltaDeg =>
       _signedAngleDeg - (_restCenterDeg ?? _signedAngleDeg);
+
+  double get _entryProgress =>
+      (_latestEntryMagnitudeDeg / _entryDeltaThresholdDeg).clamp(0.0, 1.0);
+
+  int get _entryStableProgressMs {
+    if (_holdCandidateStartedAt == null) return 0;
+    return DateTime.now().difference(_holdCandidateStartedAt!).inMilliseconds;
+  }
 
   double? get _effectiveHoldBandHalfWidthDeg {
     return _holdBandHalfWidthDeg.clamp(0.5, 6.0).toDouble();
@@ -6292,6 +6344,7 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
       motionSensitivitySetting: _motionSensitivityTone(),
       stabilityMultiplier: _stabilityMultiplier,
       alertDelaySetting: _alertDelayTone(),
+      entryDeltaThresholdDeg: _entryDeltaThresholdDeg,
       dropoutGraceMs: _effectiveDropoutGraceMs,
       restCenter: _restCenterDeg,
       holdTargetCenter: _holdTargetCenterDeg,
@@ -6348,6 +6401,9 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
       _fusionAxis = profile.preferredFusionAxis;
       _invertFusionSign = profile.preferredInvertFusionSign;
       if (savedSelection != null) {
+        _entryDeltaThresholdDeg = savedSelection.entryDeltaThresholdDeg
+            .clamp(0.5, 8.0)
+            .toDouble();
         _holdBandHalfWidthDeg = savedSelection.holdBandHalfWidthDeg
             .clamp(0.5, 6.0)
             .toDouble();
@@ -6514,6 +6570,12 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
     _baseHoldBandHalfWidthDeg = null;
     _baseRmsThresholdDeg = null;
     _baseVarianceThresholdDeg = null;
+    _latestEntryMagnitudeDeg = 0.0;
+    _latestSignedEntryDeltaDeg = 0.0;
+    _latestEntryVelocityOk = false;
+    _latestEntryStabilityOk = false;
+    _entryMagnitudeAtHoldDetected = null;
+    _holdEntryMethod = null;
     _baselineAttemptPhase = BaselineAttemptPhase.idle;
   }
 
@@ -6532,12 +6594,6 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
     required bool withinRange,
     required bool unstableMovement,
   }) {
-    if (!_trialActive) {
-      _baselineAttemptPhase = _restCenterDeg == null
-          ? BaselineAttemptPhase.restCapture
-          : BaselineAttemptPhase.inhaleAndHold;
-      return;
-    }
     if (unstableMovement) {
       _baselineAttemptPhase = BaselineAttemptPhase.unstableMovement;
       return;
@@ -6592,11 +6648,15 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
     _currentTrialElapsedSeconds = 0.0;
     _holdExitStartedAt = null;
     _activeHoldDeltaSamples.clear();
+    _entryMagnitudeAtHoldDetected = _latestEntryMagnitudeDeg;
+    _holdEntryMethod = manual ? 'manual' : 'auto';
     _statusMessage = manual
-        ? 'Hold target set. Keep holding inside the band.'
-        : 'Hold target detected. Keep holding inside the band.';
-    _baselineAttemptPhase = BaselineAttemptPhase.withinRange;
+        ? 'Hold detected. Manual hold target locked. Keep holding inside the band.'
+        : 'Hold detected. Keep holding inside the band.';
+    _baselineAttemptPhase = BaselineAttemptPhase.holdDetected;
     _candidateHoldSamplesDeg.clear();
+    _holdCandidateStartedAt = null;
+    _holdCandidateGlitches = 0;
     await _saveCurrentThresholdSelection();
     await _haptics.start(
       amplitude: _currentAmplitude(),
@@ -6633,6 +6693,9 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
       studyDayIndex: todayRecord?.studyDayIndex,
       startTime: startTime,
       endTime: endTime,
+      entryDeltaThresholdDeg: _entryDeltaThresholdDeg,
+      entryMagnitudeAtHoldDetected: _entryMagnitudeAtHoldDetected ?? 0.0,
+      holdEntryMethod: _holdEntryMethod ?? 'auto',
       maxHoldDurationSec: _currentTrialElapsedSeconds,
       restCenter: _restCenterDeg!,
       holdTargetCenter: _holdTargetCenterDeg!,
@@ -6951,6 +7014,9 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
         studyDayIndex: existing.studyDayIndex,
         startTime: existing.startTime,
         endTime: existing.endTime,
+        entryDeltaThresholdDeg: existing.entryDeltaThresholdDeg,
+        entryMagnitudeAtHoldDetected: existing.entryMagnitudeAtHoldDetected,
+        holdEntryMethod: existing.holdEntryMethod,
         maxHoldDurationSec: durationSeconds,
         restCenter: existing.restCenter,
         holdTargetCenter: existing.holdTargetCenter,
@@ -7057,12 +7123,16 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
       _restCaptureStartedAt ??= now;
       _restSamplesDeg.add(signedAngleDeg);
       _appendLivePoint(now);
+      _latestEntryMagnitudeDeg = 0.0;
+      _latestSignedEntryDeltaDeg = 0.0;
+      _latestEntryVelocityOk = false;
+      _latestEntryStabilityOk = false;
       final int restCaptureMs = now
           .difference(_restCaptureStartedAt!)
           .inMilliseconds;
       if (restCaptureMs >= 3000) {
         _restCenterDeg = medianOf(_restSamplesDeg);
-        _baselineAttemptPhase = BaselineAttemptPhase.inhaleAndHold;
+        _baselineAttemptPhase = BaselineAttemptPhase.inhaleDeeper;
         _statusMessage = 'Inhale deeply and hold as long as possible.';
       } else {
         _statusMessage = 'Capturing resting position...';
@@ -7071,6 +7141,7 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
     }
 
     final double angleDeltaDeg = signedAngleDeg - _restCenterDeg!;
+    final double entryMagnitudeDeg = angleDeltaDeg.abs();
     _rollingAngleDeltaWindow.add(angleDeltaDeg);
     if (_rollingAngleDeltaWindow.length > 100) {
       _rollingAngleDeltaWindow.removeAt(0);
@@ -7086,20 +7157,39 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
     final bool flatEnough =
         _tracker.smoothedAngleVelocityDegS.abs() <=
         settings.holdEntryVelocityThresholdDegS;
-    final bool candidateReady =
-        flatEnough && rollingStdDev <= settings.candidateVarianceThresholdDeg;
+    final bool signalStableEnough =
+        rollingStdDev <= settings.candidateVarianceThresholdDeg;
+    final bool candidateReady = flatEnough && signalStableEnough;
+    final bool entryThresholdReached =
+        entryMagnitudeDeg >= _entryDeltaThresholdDeg;
+
+    _latestSignedEntryDeltaDeg = angleDeltaDeg;
+    _latestEntryMagnitudeDeg = entryMagnitudeDeg;
+    _latestEntryVelocityOk = flatEnough;
+    _latestEntryStabilityOk = signalStableEnough;
 
     if (_holdTargetCenterDeg == null) {
-      _statusMessage = 'Inhale deeply and hold as long as possible.';
-      _baselineAttemptPhase = BaselineAttemptPhase.inhaleAndHold;
-      if (candidateReady && angleDeltaDeg.abs() >= 1.0) {
+      if (!entryThresholdReached) {
+        _holdCandidateStartedAt = null;
+        _holdCandidateGlitches = 0;
+        _candidateHoldSamplesDeg.clear();
+        _baselineAttemptPhase = BaselineAttemptPhase.inhaleDeeper;
+        _statusMessage = 'Inhale a little deeper or lower entry sensitivity.';
+        return;
+      }
+
+      _baselineAttemptPhase = BaselineAttemptPhase.waitingForStability;
+      _statusMessage = 'Hold position reached. Waiting for stability...';
+
+      if (candidateReady) {
         _holdCandidateStartedAt ??= now;
         _candidateHoldSamplesDeg.add(angleDeltaDeg);
         if (_candidateHoldSamplesDeg.length > 100) {
           _candidateHoldSamplesDeg.removeAt(0);
         }
         _holdCandidateGlitches = 0;
-        if (now.difference(_holdCandidateStartedAt!).inMilliseconds >= 1000) {
+        if (now.difference(_holdCandidateStartedAt!).inMilliseconds >=
+            settings.holdStableRequiredMs) {
           await _setCurrentPositionAsHoldTarget(now: now);
         }
         return;
@@ -7291,6 +7381,18 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
     );
   }
 
+  void _updateHoldEntrySensitivity(double value, {bool persist = false}) {
+    setState(() {
+      _entryDeltaThresholdDeg = value.clamp(0.5, 8.0).toDouble();
+      _statusMessage = _holdTargetCenterDeg == null
+          ? 'Hold entry sensitivity updated.'
+          : 'Hold entry sensitivity updated for the next test.';
+    });
+    if (persist) {
+      unawaited(_saveCurrentThresholdSelection());
+    }
+  }
+
   void _updateHoldBandHalfWidth(double value, {bool persist = false}) {
     setState(() {
       _holdBandHalfWidthDeg = value.clamp(0.5, 6.0).toDouble();
@@ -7381,7 +7483,12 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
       case BaselineAttemptPhase.restCapture:
         return ('Rest capture', const Color(0xFF2563EB));
       case BaselineAttemptPhase.inhaleAndHold:
-        return ('Inhale and hold', const Color(0xFF6D28D9));
+      case BaselineAttemptPhase.inhaleDeeper:
+        return ('Inhale deeper', const Color(0xFF7C3AED));
+      case BaselineAttemptPhase.waitingForStability:
+        return ('Waiting for stability', const Color(0xFFB45309));
+      case BaselineAttemptPhase.holdDetected:
+        return ('Hold Detected', const Color(0xFF0F766E));
       case BaselineAttemptPhase.withinRange:
         return ('Within range', const Color(0xFF15803D));
       case BaselineAttemptPhase.outOfRange:
@@ -7393,6 +7500,42 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
       case BaselineAttemptPhase.idle:
         return ('Ready', const Color(0xFF6B7280));
     }
+  }
+
+  String _holdEntryTone() {
+    if (_entryDeltaThresholdDeg <= 1.5) return 'Sensitive';
+    if (_entryDeltaThresholdDeg >= 4.5) return 'Strict';
+    return 'Balanced';
+  }
+
+  String _entryStabilityLabel() {
+    if (_holdTargetCenterDeg != null) return 'Locked';
+    if (_latestEntryVelocityOk && _latestEntryStabilityOk) return 'Ready';
+    if (_latestEntryMagnitudeDeg < _entryDeltaThresholdDeg) {
+      return 'Not reached';
+    }
+    return 'Waiting';
+  }
+
+  String _entryReasonText() {
+    if (_restCenterDeg == null) {
+      return 'Capturing resting position...';
+    }
+    if (_holdTargetCenterDeg != null) {
+      return _holdEntryMethod == 'manual'
+          ? 'Hold target was set manually.'
+          : 'Hold target was detected automatically.';
+    }
+    if (_latestEntryMagnitudeDeg < _entryDeltaThresholdDeg) {
+      return 'Inhale a little deeper or lower entry sensitivity.';
+    }
+    if (!_latestEntryVelocityOk) {
+      return 'Hold position reached, but the signal is still moving too quickly.';
+    }
+    if (!_latestEntryStabilityOk) {
+      return 'Hold position reached, but the signal is still settling.';
+    }
+    return 'Hold position reached. Waiting for stability...';
   }
 
   Widget _buildBaselineSliderCard({
@@ -7701,6 +7844,10 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
                 Text(
                   '4. The chart and threshold bounds will update live during the attempt.',
                 ),
+                SizedBox(height: 8),
+                Text(
+                  '5. If hold is not detected automatically, tap "Set Current as Hold Target".',
+                ),
               ],
             ),
           ),
@@ -7708,13 +7855,38 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
           SectionPanel(
             title: 'Baseline Detection Setup',
             subtitle:
-                'Use the simple controls below to decide how tightly the baseline detector should follow your hold position.',
+                'Use the three simple controls below to tune how the app detects hold entry and monitors your breath-hold position.',
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
                   'Adjust Baseline Thresholds',
                   style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 12),
+                _buildBaselineSliderCard(
+                  label: 'Hold Entry Sensitivity',
+                  description:
+                      'Controls how much inhale movement is needed before the app detects a hold.',
+                  headlineValue:
+                      '${_holdEntryTone()} • ≥${_entryDeltaThresholdDeg.toStringAsFixed(1)}°',
+                  detailText:
+                      'Required inhale change: ≥ ${_entryDeltaThresholdDeg.toStringAsFixed(1)}° • Current inhale change: ${_latestEntryMagnitudeDeg.toStringAsFixed(1)}°',
+                  slider: Slider(
+                    value: _entryDeltaThresholdDeg,
+                    min: 0.5,
+                    max: 8.0,
+                    divisions: 75,
+                    label: '≥${_entryDeltaThresholdDeg.toStringAsFixed(1)}°',
+                    onChanged: _updateHoldEntrySensitivity,
+                    onChangeEnd: (double value) =>
+                        _updateHoldEntrySensitivity(value, persist: true),
+                  ),
+                  footer: _buildSliderAnchors(
+                    left: 'Sensitive',
+                    center: 'Balanced',
+                    right: 'Strict',
+                  ),
                 ),
                 const SizedBox(height: 12),
                 _buildBaselineSliderCard(
@@ -7768,29 +7940,6 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
                   ),
                 ),
                 const SizedBox(height: 12),
-                _buildBaselineSliderCard(
-                  label: 'Alert Delay',
-                  description:
-                      'Adjust how quickly the app warns you after moving out of range.',
-                  headlineValue: '$_dropoutGraceMs ms',
-                  detailText: 'Current response: ${_alertDelayTone()}',
-                  slider: Slider(
-                    value: _dropoutGraceMs.toDouble(),
-                    min: 100,
-                    max: 1500,
-                    divisions: 28,
-                    label: '$_dropoutGraceMs ms',
-                    onChanged: _updateAlertDelayMs,
-                    onChangeEnd: (double value) =>
-                        _updateAlertDelayMs(value, persist: true),
-                  ),
-                  footer: _buildSliderAnchors(
-                    left: 'Short',
-                    center: 'Normal',
-                    right: 'Long',
-                  ),
-                ),
-                const SizedBox(height: 12),
                 ExpansionTile(
                   tilePadding: EdgeInsets.zero,
                   childrenPadding: const EdgeInsets.only(bottom: 8),
@@ -7806,6 +7955,52 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
                   },
                   initiallyExpanded: _showAdvancedBaselineSettings,
                   children: [
+                    Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF8FAFC),
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(color: const Color(0xFFD9E3F0)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Alert Delay',
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            'Controls how quickly the app warns you after moving out of range. Current response: ${_alertDelayTone()}.',
+                            style: const TextStyle(
+                              color: Colors.black54,
+                              height: 1.35,
+                            ),
+                          ),
+                          Slider(
+                            value: _dropoutGraceMs.toDouble(),
+                            min: 100,
+                            max: 1500,
+                            divisions: 28,
+                            label: '$_dropoutGraceMs ms',
+                            onChanged: _updateAlertDelayMs,
+                            onChangeEnd: (double value) =>
+                                _updateAlertDelayMs(value, persist: true),
+                          ),
+                          Text(
+                            'Alert delay: $_dropoutGraceMs ms',
+                            style: const TextStyle(
+                              color: Colors.black87,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
                     Text(
                       'Fusion axis: $_fusionAxis • Invert sign: ${_invertFusionSign ? 'Yes' : 'No'}',
                     ),
@@ -7919,6 +8114,68 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
                     borderRadius: BorderRadius.circular(18),
                     border: Border.all(color: const Color(0xFFD9E3F0)),
                   ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Current inhale change: ${_latestEntryMagnitudeDeg.toStringAsFixed(1)}° (signed ${_latestSignedEntryDeltaDeg.toStringAsFixed(1)}°)',
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Required to enter hold: ≥ ${_entryDeltaThresholdDeg.toStringAsFixed(1)}°',
+                        style: const TextStyle(
+                          color: Colors.black87,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      LinearProgressIndicator(
+                        value: _holdTargetCenterDeg != null
+                            ? 1.0
+                            : _entryProgress,
+                        minHeight: 10,
+                        borderRadius: BorderRadius.circular(999),
+                        backgroundColor: const Color(0xFFE2E8F0),
+                        valueColor: AlwaysStoppedAnimation<Color>(
+                          _holdTargetCenterDeg != null
+                              ? const Color(0xFF0F766E)
+                              : const Color(0xFF2563EB),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        'Stability: ${_entryStabilityLabel()} • Velocity ${_latestEntryVelocityOk ? 'OK' : 'Too fast'} • Signal ${_latestEntryStabilityOk ? 'Stable' : 'Settling'}',
+                        style: const TextStyle(color: Colors.black54),
+                      ),
+                      if (_holdTargetCenterDeg == null &&
+                          _latestEntryMagnitudeDeg >= _entryDeltaThresholdDeg)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: Text(
+                            'Stable window: ${min(_entryStableProgressMs, _thresholdSettings.holdStableRequiredMs)} / ${_thresholdSettings.holdStableRequiredMs} ms',
+                            style: const TextStyle(color: Colors.black54),
+                          ),
+                        ),
+                      const SizedBox(height: 6),
+                      Text(
+                        _entryReasonText(),
+                        style: const TextStyle(
+                          color: Colors.black87,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF8FAFC),
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: const Color(0xFFD9E3F0)),
+                  ),
                   child: Wrap(
                     spacing: 18,
                     runSpacing: 8,
@@ -7948,7 +8205,7 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
                       ? null
                       : () => _setCurrentPositionAsHoldTarget(manual: true),
                   icon: const Icon(Icons.gps_fixed),
-                  label: const Text('Set Current Position as Hold Target'),
+                  label: const Text('Set Current as Hold Target'),
                 ),
               ],
             ),
@@ -8147,6 +8404,14 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
                                 const SizedBox(height: 4),
                                 Text(
                                   'Band ±${record.thresholdSettingsUsed.holdBandHalfWidthDeg.toStringAsFixed(1)}° • Alert ${record.thresholdSettingsUsed.alertDelayValueMs} ms',
+                                  style: const TextStyle(
+                                    color: Colors.black45,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  'Entry ${record.holdEntryMethod} • Detected at ${record.entryMagnitudeAtHoldDetected.toStringAsFixed(1)}° (threshold ${record.entryDeltaThresholdDeg.toStringAsFixed(1)}°)',
                                   style: const TextStyle(
                                     color: Colors.black45,
                                     fontSize: 12,
