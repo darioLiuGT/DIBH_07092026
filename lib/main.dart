@@ -23,6 +23,16 @@ enum CalibrationStage { idle, inhale, hold, exhale, complete }
 
 enum SessionAlignmentStage { idle, rest, anchorHold, evaluating, complete }
 
+enum BaselineAttemptPhase {
+  idle,
+  restCapture,
+  inhaleAndHold,
+  withinRange,
+  outOfRange,
+  unstableMovement,
+  holdEnded,
+}
+
 const int defaultHoldStableRequiredMs = 350;
 const int defaultHoldReentryStableRequiredMs = 120;
 const double defaultHoldEntryVelocityThresholdDegS = 8.0;
@@ -65,6 +75,16 @@ double varianceOf(List<double> values) {
   final double mean = meanOf(values);
   return values.map((value) => pow(value - mean, 2)).reduce((a, b) => a + b) /
       values.length;
+}
+
+double medianOf(List<double> values) {
+  if (values.isEmpty) return 0.0;
+  final List<double> sorted = List<double>.from(values)..sort();
+  final int middle = sorted.length ~/ 2;
+  if (sorted.length.isOdd) {
+    return sorted[middle];
+  }
+  return (sorted[middle - 1] + sorted[middle]) / 2.0;
 }
 
 double parsePositiveDouble(String value) {
@@ -314,6 +334,202 @@ class MaximumHoldTrialResult {
   final double durationSeconds;
 
   const MaximumHoldTrialResult({required this.durationSeconds});
+}
+
+class BaselineThresholdSelection {
+  final String participantId;
+  final String displayName;
+  final String baselineAttemptId;
+  final int? studyDayIndex;
+  final DateTime timestamp;
+  final String holdPositionBandSetting;
+  final double rangeMultiplier;
+  final String motionSensitivitySetting;
+  final double stabilityMultiplier;
+  final String alertDelaySetting;
+  final int dropoutGraceMs;
+  final double? restCenter;
+  final double? holdTargetCenter;
+  final double? holdUpperBound;
+  final double? holdLowerBound;
+  final double? effectiveHoldBandHalfWidth;
+  final double? rmsThreshold;
+  final double? varianceThreshold;
+
+  const BaselineThresholdSelection({
+    required this.participantId,
+    required this.displayName,
+    required this.baselineAttemptId,
+    required this.studyDayIndex,
+    required this.timestamp,
+    required this.holdPositionBandSetting,
+    required this.rangeMultiplier,
+    required this.motionSensitivitySetting,
+    required this.stabilityMultiplier,
+    required this.alertDelaySetting,
+    required this.dropoutGraceMs,
+    required this.restCenter,
+    required this.holdTargetCenter,
+    required this.holdUpperBound,
+    required this.holdLowerBound,
+    required this.effectiveHoldBandHalfWidth,
+    required this.rmsThreshold,
+    required this.varianceThreshold,
+  });
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'participantId': participantId,
+      'displayName': displayName,
+      'baselineAttemptId': baselineAttemptId,
+      'studyDayIndex': studyDayIndex,
+      'timestamp': timestamp.toIso8601String(),
+      'holdPositionBandSetting': holdPositionBandSetting,
+      'rangeMultiplier': rangeMultiplier,
+      'motionSensitivitySetting': motionSensitivitySetting,
+      'stabilityMultiplier': stabilityMultiplier,
+      'alertDelaySetting': alertDelaySetting,
+      'dropoutGraceMs': dropoutGraceMs,
+      'restCenter': restCenter,
+      'holdTargetCenter': holdTargetCenter,
+      'holdUpperBound': holdUpperBound,
+      'holdLowerBound': holdLowerBound,
+      'effectiveHoldBandHalfWidth': effectiveHoldBandHalfWidth,
+      'rmsThreshold': rmsThreshold,
+      'varianceThreshold': varianceThreshold,
+    };
+  }
+
+  factory BaselineThresholdSelection.fromJson(Map<String, dynamic> json) {
+    return BaselineThresholdSelection(
+      participantId: json['participantId'] as String,
+      displayName: json['displayName'] as String,
+      baselineAttemptId: json['baselineAttemptId'] as String,
+      studyDayIndex: json['studyDayIndex'] as int?,
+      timestamp: DateTime.parse(json['timestamp'] as String),
+      holdPositionBandSetting: json['holdPositionBandSetting'] as String,
+      rangeMultiplier: (json['rangeMultiplier'] as num).toDouble(),
+      motionSensitivitySetting: json['motionSensitivitySetting'] as String,
+      stabilityMultiplier: (json['stabilityMultiplier'] as num).toDouble(),
+      alertDelaySetting: json['alertDelaySetting'] as String,
+      dropoutGraceMs: json['dropoutGraceMs'] as int,
+      restCenter: (json['restCenter'] as num?)?.toDouble(),
+      holdTargetCenter: (json['holdTargetCenter'] as num?)?.toDouble(),
+      holdUpperBound: (json['holdUpperBound'] as num?)?.toDouble(),
+      holdLowerBound: (json['holdLowerBound'] as num?)?.toDouble(),
+      effectiveHoldBandHalfWidth: (json['effectiveHoldBandHalfWidth'] as num?)
+          ?.toDouble(),
+      rmsThreshold: (json['rmsThreshold'] as num?)?.toDouble(),
+      varianceThreshold: (json['varianceThreshold'] as num?)?.toDouble(),
+    );
+  }
+}
+
+class BaselineAttemptRecord {
+  final String participantId;
+  final String displayName;
+  final String baselineAttemptId;
+  final int attemptIndex;
+  final int? studyDayIndex;
+  final DateTime startTime;
+  final DateTime endTime;
+  final double maxHoldDurationSec;
+  final double restCenter;
+  final double holdTargetCenter;
+  final double holdUpperBound;
+  final double holdLowerBound;
+  final double effectiveHoldBandHalfWidth;
+  final double rmsDuringHold;
+  final double varianceDuringHold;
+  final BaselineThresholdSelection thresholdSettingsUsed;
+
+  const BaselineAttemptRecord({
+    required this.participantId,
+    required this.displayName,
+    required this.baselineAttemptId,
+    required this.attemptIndex,
+    required this.studyDayIndex,
+    required this.startTime,
+    required this.endTime,
+    required this.maxHoldDurationSec,
+    required this.restCenter,
+    required this.holdTargetCenter,
+    required this.holdUpperBound,
+    required this.holdLowerBound,
+    required this.effectiveHoldBandHalfWidth,
+    required this.rmsDuringHold,
+    required this.varianceDuringHold,
+    required this.thresholdSettingsUsed,
+  });
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'participant_id': participantId,
+      'display_name': displayName,
+      'baselineAttemptId': baselineAttemptId,
+      'attempt_index': attemptIndex,
+      'studyDayIndex': studyDayIndex,
+      'start_time': startTime.toIso8601String(),
+      'end_time': endTime.toIso8601String(),
+      'max_hold_duration_sec': maxHoldDurationSec,
+      'rest_center': restCenter,
+      'hold_target_center': holdTargetCenter,
+      'hold_upper_bound': holdUpperBound,
+      'hold_lower_bound': holdLowerBound,
+      'effectiveHoldBandHalfWidth': effectiveHoldBandHalfWidth,
+      'rms_during_hold': rmsDuringHold,
+      'variance_during_hold': varianceDuringHold,
+      'threshold_settings_used': thresholdSettingsUsed.toJson(),
+    };
+  }
+
+  factory BaselineAttemptRecord.fromJson(Map<String, dynamic> json) {
+    return BaselineAttemptRecord(
+      participantId:
+          json['participant_id'] as String? ?? json['participantId'] as String,
+      displayName:
+          json['display_name'] as String? ?? json['displayName'] as String,
+      baselineAttemptId: json['baselineAttemptId'] as String,
+      attemptIndex:
+          json['attempt_index'] as int? ?? json['attemptIndex'] as int,
+      studyDayIndex: json['studyDayIndex'] as int?,
+      startTime: DateTime.parse(
+        json['start_time'] as String? ?? json['startTime'] as String,
+      ),
+      endTime: DateTime.parse(
+        json['end_time'] as String? ?? json['endTime'] as String,
+      ),
+      maxHoldDurationSec:
+          (json['max_hold_duration_sec'] as num? ??
+                  json['maxHoldDurationSec'] as num)
+              .toDouble(),
+      restCenter: (json['rest_center'] as num? ?? json['restCenter'] as num)
+          .toDouble(),
+      holdTargetCenter:
+          (json['hold_target_center'] as num? ??
+                  json['holdTargetCenter'] as num)
+              .toDouble(),
+      holdUpperBound:
+          (json['hold_upper_bound'] as num? ?? json['holdUpperBound'] as num)
+              .toDouble(),
+      holdLowerBound:
+          (json['hold_lower_bound'] as num? ?? json['holdLowerBound'] as num)
+              .toDouble(),
+      effectiveHoldBandHalfWidth: (json['effectiveHoldBandHalfWidth'] as num)
+          .toDouble(),
+      rmsDuringHold:
+          (json['rms_during_hold'] as num? ?? json['rmsDuringHold'] as num)
+              .toDouble(),
+      varianceDuringHold:
+          (json['variance_during_hold'] as num? ??
+                  json['varianceDuringHold'] as num)
+              .toDouble(),
+      thresholdSettingsUsed: BaselineThresholdSelection.fromJson(
+        json['threshold_settings_used'] as Map<String, dynamic>? ??
+            json['thresholdSettingsUsed'] as Map<String, dynamic>,
+      ),
+    );
+  }
 }
 
 class TrainingSessionSummary {
@@ -1815,6 +2031,38 @@ class DibhDataPaths {
     return File('${directory.path}/alignment_history.json');
   }
 
+  static Future<Directory> baselineDirectory(String participantId) async {
+    final Directory directory = await participantDirectory(participantId);
+    return _ensureDirectory(Directory('${directory.path}/baseline'));
+  }
+
+  static Future<File> baselineThresholdSettingsFile(
+    String participantId,
+  ) async {
+    final Directory directory = await baselineDirectory(participantId);
+    return File('${directory.path}/threshold_settings.json');
+  }
+
+  static Future<File> baselineAttemptFile({
+    required String participantId,
+    required int attemptIndex,
+  }) async {
+    final Directory directory = await baselineDirectory(participantId);
+    return File('${directory.path}/attempt_$attemptIndex.json');
+  }
+
+  static Future<List<File>> listBaselineAttemptFiles(
+    String participantId,
+  ) async {
+    final Directory directory = await baselineDirectory(participantId);
+    return directory
+        .listSync()
+        .whereType<File>()
+        .where((File file) => file.path.contains('attempt_'))
+        .toList()
+      ..sort((File a, File b) => a.path.compareTo(b.path));
+  }
+
   static Future<Directory> sessionsDirectory(String participantId) async {
     final Directory directory = await participantDirectory(participantId);
     return _ensureDirectory(Directory('${directory.path}/sessions'));
@@ -2384,6 +2632,73 @@ class CalibrationProfileStore {
       day,
     );
     return DayTrainingService.getNextTrainingIndex(userId, studyDayIndex);
+  }
+}
+
+class BaselineDataService {
+  const BaselineDataService._();
+
+  static Future<BaselineThresholdSelection?> loadThresholdSelection(
+    String participantId,
+  ) async {
+    final File file = await DibhDataPaths.baselineThresholdSettingsFile(
+      participantId,
+    );
+    if (!await file.exists()) return null;
+    final String content = await file.readAsString();
+    if (content.trim().isEmpty) return null;
+    return BaselineThresholdSelection.fromJson(
+      jsonDecode(content) as Map<String, dynamic>,
+    );
+  }
+
+  static Future<void> saveThresholdSelection(
+    BaselineThresholdSelection selection,
+  ) async {
+    final File file = await DibhDataPaths.baselineThresholdSettingsFile(
+      selection.participantId,
+    );
+    await file.writeAsString(jsonEncode(selection.toJson()));
+  }
+
+  static Future<List<BaselineAttemptRecord>> loadAttemptRecords(
+    String participantId,
+  ) async {
+    final List<File> files = await DibhDataPaths.listBaselineAttemptFiles(
+      participantId,
+    );
+    final List<BaselineAttemptRecord> records = <BaselineAttemptRecord>[];
+    for (final File file in files) {
+      final String content = await file.readAsString();
+      if (content.trim().isEmpty) continue;
+      records.add(
+        BaselineAttemptRecord.fromJson(
+          jsonDecode(content) as Map<String, dynamic>,
+        ),
+      );
+    }
+    records.sort((a, b) => a.attemptIndex.compareTo(b.attemptIndex));
+    return records;
+  }
+
+  static Future<void> saveAttemptRecord(BaselineAttemptRecord record) async {
+    final File file = await DibhDataPaths.baselineAttemptFile(
+      participantId: record.participantId,
+      attemptIndex: record.attemptIndex,
+    );
+    await file.writeAsString(jsonEncode(record.toJson()));
+    await saveThresholdSelection(record.thresholdSettingsUsed);
+  }
+
+  static Future<void> clearAttempts(String participantId) async {
+    final List<File> files = await DibhDataPaths.listBaselineAttemptFiles(
+      participantId,
+    );
+    for (final File file in files) {
+      if (await file.exists()) {
+        await file.delete();
+      }
+    }
   }
 }
 
@@ -5820,10 +6135,18 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
   StreamSubscription<GyroscopeEvent>? _gyroscopeSub;
 
   final List<MaximumHoldTrialResult> _trials = [];
+  final List<BaselineAttemptRecord> _baselineAttemptRecords =
+      <BaselineAttemptRecord>[];
+  final List<FlSpot> _liveSignalSpots = <FlSpot>[];
+  final List<double> _restSamplesDeg = <double>[];
+  final List<double> _candidateHoldSamplesDeg = <double>[];
+  final List<double> _rollingAngleDeltaWindow = <double>[];
+  final List<double> _activeHoldDeltaSamples = <double>[];
   late MaximumHoldThresholdSettings _thresholdSettings;
   ParticipantProfile? _participantProfile;
 
   bool _loadingBaselineState = true;
+  bool _showAdvancedBaselineSettings = false;
   bool _isTesting = false;
   bool _trialActive = false;
   bool _isMaximumThresholdComplete = false;
@@ -5833,16 +6156,25 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
   bool _isSyncingRatio = false;
   String _fusionAxis = 'X';
   bool _invertFusionSign = false;
+  SimpleHoldLevel _holdPositionBandLevel = SimpleHoldLevel.balanced;
+  SimpleHoldLevel _motionSensitivityLevel = SimpleHoldLevel.balanced;
+  AlertDelayLevel _alertDelayLevel = AlertDelayLevel.normal;
+  BaselineAttemptPhase _baselineAttemptPhase = BaselineAttemptPhase.idle;
   String _statusMessage =
       'Start Trial 1 when you are ready. The averaged result becomes the reusable baseline maximum-hold target for future training sessions.';
 
+  DateTime? _testStartAt;
+  DateTime? _restCaptureStartedAt;
   DateTime? _holdCandidateStartedAt;
   int _holdCandidateGlitches = 0;
   DateTime? _holdExitStartedAt;
   DateTime? _trialStartedAt;
-  double? _trialBandCenterDeg;
-  double? _trialBandToleranceDeg;
-  double? _trialVarianceLimitDeg;
+  DateTime? _currentAttemptStartedAt;
+  double? _restCenterDeg;
+  double? _holdTargetCenterDeg;
+  double? _baseHoldBandHalfWidthDeg;
+  double? _baseRmsThresholdDeg;
+  double? _baseVarianceThresholdDeg;
   double _currentTrialElapsedSeconds = 0.0;
   int? _pendingTrialNumber;
   double? _pendingMeasuredDurationSeconds;
@@ -5882,11 +6214,87 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
 
   int get _nextTrialNumber => (_trials.length + 1).clamp(1, _requiredTrials);
 
+  double get _rangeMultiplier => _holdPositionBandLevel.rangeMultiplier;
+
+  double get _stabilityMultiplier =>
+      _motionSensitivityLevel.stabilityMultiplier;
+
+  int get _effectiveDropoutGraceMs => _alertDelayLevel.dropoutGraceMs;
+
+  double get _currentAngleDeltaDeg =>
+      _signedAngleDeg - (_restCenterDeg ?? _signedAngleDeg);
+
+  double? get _effectiveHoldBandHalfWidthDeg {
+    final double? base = _baseHoldBandHalfWidthDeg;
+    if (base == null) return null;
+    return base * _rangeMultiplier;
+  }
+
+  double? get _effectiveRmsThresholdDeg {
+    final double? base = _baseRmsThresholdDeg;
+    if (base == null) return null;
+    return base * _stabilityMultiplier;
+  }
+
+  double? get _effectiveVarianceThresholdDeg {
+    final double? base = _baseVarianceThresholdDeg;
+    if (base == null) return null;
+    return base * _stabilityMultiplier * _stabilityMultiplier;
+  }
+
+  double? get _holdLowerBoundDeg {
+    final double? center = _holdTargetCenterDeg;
+    final double? halfWidth = _effectiveHoldBandHalfWidthDeg;
+    if (center == null || halfWidth == null) return null;
+    return center - halfWidth;
+  }
+
+  double? get _holdUpperBoundDeg {
+    final double? center = _holdTargetCenterDeg;
+    final double? halfWidth = _effectiveHoldBandHalfWidthDeg;
+    if (center == null || halfWidth == null) return null;
+    return center + halfWidth;
+  }
+
+  BaselineThresholdSelection _buildThresholdSelection({
+    required String baselineAttemptId,
+    int? studyDayIndex,
+  }) {
+    return BaselineThresholdSelection(
+      participantId: widget.userInfo.participantId,
+      displayName: widget.userInfo.name,
+      baselineAttemptId: baselineAttemptId,
+      studyDayIndex: studyDayIndex,
+      timestamp: DateTime.now(),
+      holdPositionBandSetting: _holdPositionBandLevel.name,
+      rangeMultiplier: _rangeMultiplier,
+      motionSensitivitySetting: _motionSensitivityLevel.name,
+      stabilityMultiplier: _stabilityMultiplier,
+      alertDelaySetting: _alertDelayLevel.name,
+      dropoutGraceMs: _effectiveDropoutGraceMs,
+      restCenter: _restCenterDeg,
+      holdTargetCenter: _holdTargetCenterDeg,
+      holdUpperBound: _holdUpperBoundDeg,
+      holdLowerBound: _holdLowerBoundDeg,
+      effectiveHoldBandHalfWidth: _effectiveHoldBandHalfWidthDeg,
+      rmsThreshold: _effectiveRmsThresholdDeg,
+      varianceThreshold: _effectiveVarianceThresholdDeg,
+    );
+  }
+
   Future<void> _loadBaselineState() async {
     final ParticipantProfile profile =
         await ParticipantService.createParticipantProfile(
           widget.userInfo.participantId,
           widget.userInfo.name,
+        );
+    final BaselineThresholdSelection? savedSelection =
+        await BaselineDataService.loadThresholdSelection(
+          widget.userInfo.participantId,
+        );
+    final List<BaselineAttemptRecord> storedAttemptRecords =
+        await BaselineDataService.loadAttemptRecords(
+          widget.userInfo.participantId,
         );
     final List<MaximumHoldTrialResult> storedTrials = profile.maxHoldAttemptsSec
         .take(_requiredTrials)
@@ -5908,10 +6316,30 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
       _trials
         ..clear()
         ..addAll(storedTrials);
+      _baselineAttemptRecords
+        ..clear()
+        ..addAll(storedAttemptRecords);
       _amplitudeController.text = profile.preferredHapticAmplitude.toString();
       _pitchController.text = profile.preferredHapticPitchHz.toStringAsFixed(1);
       _fusionAxis = profile.preferredFusionAxis;
       _invertFusionSign = profile.preferredInvertFusionSign;
+      if (savedSelection != null) {
+        _holdPositionBandLevel = SimpleHoldLevel.values.firstWhere(
+          (SimpleHoldLevel level) =>
+              level.name == savedSelection.holdPositionBandSetting,
+          orElse: () => SimpleHoldLevel.balanced,
+        );
+        _motionSensitivityLevel = SimpleHoldLevel.values.firstWhere(
+          (SimpleHoldLevel level) =>
+              level.name == savedSelection.motionSensitivitySetting,
+          orElse: () => SimpleHoldLevel.balanced,
+        );
+        _alertDelayLevel = AlertDelayLevel.values.firstWhere(
+          (AlertDelayLevel level) =>
+              level.name == savedSelection.alertDelaySetting,
+          orElse: () => AlertDelayLevel.normal,
+        );
+      }
       _ratioController.text = ratioPercent.toStringAsFixed(
         ratioPercent == ratioPercent.roundToDouble() ? 0 : 1,
       );
@@ -5941,6 +6369,15 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
     final double? parsed = double.tryParse(_pitchController.text.trim());
     if (parsed == null || parsed <= 0 || !parsed.isFinite) return fallback;
     return parsed;
+  }
+
+  Future<void> _saveCurrentThresholdSelection() async {
+    await BaselineDataService.saveThresholdSelection(
+      _buildThresholdSelection(
+        baselineAttemptId:
+            'baseline_pref_${safeFileToken(widget.userInfo.participantId)}',
+      ),
+    );
   }
 
   Future<void> _persistBaselineState({
@@ -5980,26 +6417,20 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
     );
     await ParticipantService.saveParticipantProfile(updated);
     _participantProfile = updated;
+    await _saveCurrentThresholdSelection();
   }
 
   Future<void> _discardActiveAttemptForLeave() async {
-    await _stopSensors();
-    await _haptics.stop();
+    await _stopCurrentAttempt(
+      keepForReview: false,
+      statusMessage: _trials.isEmpty
+          ? 'Current attempt stopped. Start Trial 1 when you are ready.'
+          : 'Current attempt stopped. Your completed trials are still saved.',
+    );
     _tracker.reset();
-    _holdCandidateStartedAt = null;
-    _holdCandidateGlitches = 0;
-    _holdExitStartedAt = null;
-    _trialStartedAt = null;
-    _trialBandCenterDeg = null;
-    _trialBandToleranceDeg = null;
-    _trialVarianceLimitDeg = null;
-    _trialActive = false;
-    _isTesting = false;
     _isFinalizingMaximumHoldTrial = false;
     _currentTrialElapsedSeconds = 0.0;
-    _statusMessage = _trials.isEmpty
-        ? 'Current attempt stopped. Start Trial 1 when you are ready.'
-        : 'Current attempt stopped. Your completed trials are still saved.';
+    _resetLiveSignalState();
     await _persistBaselineState(
       baselineStatus: _trials.isEmpty ? 'in_progress' : 'in_progress',
     );
@@ -6049,6 +6480,190 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
           : null,
     );
     return true;
+  }
+
+  void _resetLiveSignalState() {
+    _testStartAt = null;
+    _restCaptureStartedAt = null;
+    _restSamplesDeg.clear();
+    _candidateHoldSamplesDeg.clear();
+    _rollingAngleDeltaWindow.clear();
+    _activeHoldDeltaSamples.clear();
+    _liveSignalSpots.clear();
+    _restCenterDeg = null;
+    _holdTargetCenterDeg = null;
+    _baseHoldBandHalfWidthDeg = null;
+    _baseRmsThresholdDeg = null;
+    _baseVarianceThresholdDeg = null;
+    _baselineAttemptPhase = BaselineAttemptPhase.idle;
+  }
+
+  void _appendLivePoint(DateTime now) {
+    if (_testStartAt == null) return;
+    final double elapsedSeconds =
+        now.difference(_testStartAt!).inMilliseconds / 1000.0;
+    _liveSignalSpots.add(FlSpot(elapsedSeconds, _currentAngleDeltaDeg));
+    const int maxPoints = 600;
+    if (_liveSignalSpots.length > maxPoints) {
+      _liveSignalSpots.removeRange(0, _liveSignalSpots.length - maxPoints);
+    }
+  }
+
+  void _updatePhaseLabel({
+    required bool withinRange,
+    required bool unstableMovement,
+  }) {
+    if (!_trialActive) {
+      _baselineAttemptPhase = _restCenterDeg == null
+          ? BaselineAttemptPhase.restCapture
+          : BaselineAttemptPhase.inhaleAndHold;
+      return;
+    }
+    if (unstableMovement) {
+      _baselineAttemptPhase = BaselineAttemptPhase.unstableMovement;
+      return;
+    }
+    if (withinRange) {
+      _baselineAttemptPhase = BaselineAttemptPhase.withinRange;
+      return;
+    }
+    _baselineAttemptPhase = BaselineAttemptPhase.outOfRange;
+  }
+
+  Future<void> _setCurrentPositionAsHoldTarget({
+    bool manual = false,
+    DateTime? now,
+  }) async {
+    if (_restCenterDeg == null) return;
+    final DateTime timestamp = now ?? DateTime.now();
+    final MaximumHoldThresholdSettings settings = _thresholdSettings;
+    final List<double> sourceSamples = _candidateHoldSamplesDeg.isNotEmpty
+        ? _candidateHoldSamplesDeg
+        : _rollingAngleDeltaWindow;
+    final double angleMeanDelta = sourceSamples.isEmpty
+        ? _currentAngleDeltaDeg
+        : medianOf(sourceSamples);
+    final double rollingStdDev = sourceSamples.length < 2
+        ? 0.0
+        : stdDevOf(sourceSamples);
+    final double rollingVariance = sourceSamples.length < 2
+        ? 0.0
+        : varianceOf(sourceSamples);
+
+    _holdTargetCenterDeg = angleMeanDelta;
+    _baseHoldBandHalfWidthDeg = max(
+      settings.bandToleranceFloorDeg,
+      rollingStdDev * settings.bandToleranceVarianceMultiplier +
+          settings.bandToleranceOffsetDeg,
+    );
+    _baseRmsThresholdDeg = max(0.6, rollingStdDev * 1.2 + 0.2);
+    _baseVarianceThresholdDeg = max(
+      settings.varianceLimitFloorDeg,
+      rollingVariance * settings.varianceLimitVarianceMultiplier +
+          settings.varianceLimitOffsetDeg,
+    );
+    _trialActive = true;
+    _trialStartedAt = timestamp;
+    _currentAttemptStartedAt ??= timestamp;
+    _currentTrialElapsedSeconds = 0.0;
+    _holdExitStartedAt = null;
+    _activeHoldDeltaSamples.clear();
+    _statusMessage = manual
+        ? 'Hold target set. Keep holding inside the band.'
+        : 'Hold target detected. Keep holding inside the band.';
+    _baselineAttemptPhase = BaselineAttemptPhase.withinRange;
+    _candidateHoldSamplesDeg.clear();
+    await _saveCurrentThresholdSelection();
+    await _haptics.start(
+      amplitude: _currentAmplitude(),
+      pitchHz: _currentPitchHz(),
+    );
+  }
+
+  Future<void> _recordCompletedBaselineAttempt() async {
+    if (_restCenterDeg == null || _holdTargetCenterDeg == null) return;
+    final DateTime endTime = DateTime.now();
+    final DateTime startTime = _currentAttemptStartedAt ?? endTime;
+    final double holdRms = _activeHoldDeltaSamples.length < 2
+        ? 0.0
+        : stdDevOf(_activeHoldDeltaSamples);
+    final double holdVariance = _activeHoldDeltaSamples.length < 2
+        ? 0.0
+        : varianceOf(_activeHoldDeltaSamples);
+    final int attemptIndex = _pendingTrialNumber ?? _nextTrialNumber;
+    final DayTrainingRecord? todayRecord =
+        await DayTrainingService.getTodayRecord(widget.userInfo.participantId);
+    final String attemptId =
+        'baseline_${safeFileToken(widget.userInfo.participantId)}_attempt_$attemptIndex'
+        '_${endTime.millisecondsSinceEpoch}';
+    final BaselineThresholdSelection thresholdSelection =
+        _buildThresholdSelection(
+          baselineAttemptId: attemptId,
+          studyDayIndex: todayRecord?.studyDayIndex,
+        );
+    final BaselineAttemptRecord record = BaselineAttemptRecord(
+      participantId: widget.userInfo.participantId,
+      displayName: widget.userInfo.name,
+      baselineAttemptId: attemptId,
+      attemptIndex: attemptIndex,
+      studyDayIndex: todayRecord?.studyDayIndex,
+      startTime: startTime,
+      endTime: endTime,
+      maxHoldDurationSec: _currentTrialElapsedSeconds,
+      restCenter: _restCenterDeg!,
+      holdTargetCenter: _holdTargetCenterDeg!,
+      holdUpperBound: _holdUpperBoundDeg ?? _holdTargetCenterDeg!,
+      holdLowerBound: _holdLowerBoundDeg ?? _holdTargetCenterDeg!,
+      effectiveHoldBandHalfWidth: _effectiveHoldBandHalfWidthDeg ?? 0.0,
+      rmsDuringHold: holdRms,
+      varianceDuringHold: holdVariance,
+      thresholdSettingsUsed: thresholdSelection,
+    );
+    await BaselineDataService.saveAttemptRecord(record);
+    _baselineAttemptRecords
+      ..removeWhere(
+        (BaselineAttemptRecord item) => item.attemptIndex == attemptIndex,
+      )
+      ..add(record)
+      ..sort((a, b) => a.attemptIndex.compareTo(b.attemptIndex));
+  }
+
+  Future<void> _stopCurrentAttempt({
+    required bool keepForReview,
+    String? statusMessage,
+  }) async {
+    await _stopSensors();
+    await _haptics.stop();
+    _isTesting = false;
+    _trialActive = false;
+    _holdCandidateStartedAt = null;
+    _holdCandidateGlitches = 0;
+    _holdExitStartedAt = null;
+    _trialStartedAt = null;
+    _baselineAttemptPhase = keepForReview
+        ? BaselineAttemptPhase.holdEnded
+        : BaselineAttemptPhase.idle;
+    if (!keepForReview) {
+      _currentTrialElapsedSeconds = 0.0;
+      _currentAttemptStartedAt = null;
+    }
+    _statusMessage = statusMessage ?? _statusMessage;
+  }
+
+  Future<void> _manuallyStopAttempt() async {
+    if (!_isTesting && !_trialActive) return;
+    if (_trialActive && _currentTrialElapsedSeconds > 0) {
+      await _finalizeTrialForReview(
+        elapsedSeconds: _currentTrialElapsedSeconds,
+        endedReason: 'Stopped manually.',
+      );
+      return;
+    }
+    await _stopCurrentAttempt(
+      keepForReview: false,
+      statusMessage: 'Attempt stopped before a valid hold was detected.',
+    );
+    if (mounted) setState(() {});
   }
 
   Future<void> _startSensors() async {
@@ -6225,20 +6840,23 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
 
     await _haptics.stop();
     _tracker.reset();
+    _resetLiveSignalState();
+    final DateTime now = DateTime.now();
+    _testStartAt = now;
+    _restCaptureStartedAt = now;
+    _currentAttemptStartedAt = now;
     _holdCandidateStartedAt = null;
     _holdCandidateGlitches = 0;
     _holdExitStartedAt = null;
     _trialStartedAt = null;
-    _trialBandCenterDeg = null;
-    _trialBandToleranceDeg = null;
-    _trialVarianceLimitDeg = null;
     _trialActive = false;
     _isFinalizingMaximumHoldTrial = false;
     _currentTrialElapsedSeconds = 0.0;
 
     setState(() {
       _isTesting = true;
-      _statusMessage = 'Waiting for Trial $_nextTrialNumber hold entry...';
+      _baselineAttemptPhase = BaselineAttemptPhase.restCapture;
+      _statusMessage = 'Capturing resting position...';
     });
 
     await _persistBaselineState(
@@ -6247,30 +6865,27 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
     await _startSensors();
   }
 
-  Future<void> _finalizeTrialForReview({required double elapsedSeconds}) async {
+  Future<void> _finalizeTrialForReview({
+    required double elapsedSeconds,
+    String? endedReason,
+  }) async {
     if (_isFinalizingMaximumHoldTrial || _isMaximumThresholdComplete) return;
 
     _isFinalizingMaximumHoldTrial = true;
     final int trialNumber = _nextTrialNumber;
 
-    await _stopSensors();
-    await _haptics.stop();
-
-    _isTesting = false;
-    _trialActive = false;
+    await _recordCompletedBaselineAttempt();
+    await _stopCurrentAttempt(
+      keepForReview: true,
+      statusMessage: endedReason ?? 'Trial $trialNumber measured.',
+    );
     _trialStartedAt = null;
-    _trialBandCenterDeg = null;
-    _trialBandToleranceDeg = null;
-    _trialVarianceLimitDeg = null;
-    _holdCandidateStartedAt = null;
-    _holdCandidateGlitches = 0;
-    _holdExitStartedAt = null;
     _currentTrialElapsedSeconds = 0.0;
     _pendingTrialNumber = trialNumber;
     _pendingMeasuredDurationSeconds = elapsedSeconds;
     _trialReviewController.text = elapsedSeconds.toStringAsFixed(2);
     _statusMessage =
-        'Trial $trialNumber measured. Review and confirm the duration before continuing.';
+        '${endedReason ?? 'Trial $trialNumber measured.'} Review and confirm the duration before continuing.';
 
     if (mounted) {
       setState(() {});
@@ -6298,6 +6913,33 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
     _pendingMeasuredDurationSeconds = null;
     _trialReviewController.clear();
     _isSetupConfirmed = false;
+    final int recordIndex = _baselineAttemptRecords.indexWhere(
+      (BaselineAttemptRecord item) => item.attemptIndex == confirmedTrialNumber,
+    );
+    if (recordIndex >= 0) {
+      final BaselineAttemptRecord existing =
+          _baselineAttemptRecords[recordIndex];
+      final BaselineAttemptRecord updatedRecord = BaselineAttemptRecord(
+        participantId: existing.participantId,
+        displayName: existing.displayName,
+        baselineAttemptId: existing.baselineAttemptId,
+        attemptIndex: existing.attemptIndex,
+        studyDayIndex: existing.studyDayIndex,
+        startTime: existing.startTime,
+        endTime: existing.endTime,
+        maxHoldDurationSec: durationSeconds,
+        restCenter: existing.restCenter,
+        holdTargetCenter: existing.holdTargetCenter,
+        holdUpperBound: existing.holdUpperBound,
+        holdLowerBound: existing.holdLowerBound,
+        effectiveHoldBandHalfWidth: existing.effectiveHoldBandHalfWidth,
+        rmsDuringHold: existing.rmsDuringHold,
+        varianceDuringHold: existing.varianceDuringHold,
+        thresholdSettingsUsed: existing.thresholdSettingsUsed,
+      );
+      _baselineAttemptRecords[recordIndex] = updatedRecord;
+      await BaselineDataService.saveAttemptRecord(updatedRecord);
+    }
 
     if (_trials.length >= _requiredTrials) {
       final double averageMaximumThresholdSeconds =
@@ -6340,17 +6982,18 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
   }
 
   Future<void> _resetTrials() async {
-    await _stopSensors();
-    await _haptics.stop();
+    await _stopCurrentAttempt(
+      keepForReview: false,
+      statusMessage:
+          'Maximum-hold trials reset. Start Trial 1 when you are ready.',
+    );
     _tracker.reset();
+    _resetLiveSignalState();
     _trials.clear();
     _holdCandidateStartedAt = null;
     _holdCandidateGlitches = 0;
     _holdExitStartedAt = null;
     _trialStartedAt = null;
-    _trialBandCenterDeg = null;
-    _trialBandToleranceDeg = null;
-    _trialVarianceLimitDeg = null;
     _trialActive = false;
     _isTesting = false;
     _isMaximumThresholdComplete = false;
@@ -6362,8 +7005,6 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
     _trialReviewController.clear();
     _ratioController.text = '70';
     _targetDurationController.clear();
-    _statusMessage =
-        'Maximum-hold trials reset. Start Trial 1 when you are ready.';
 
     await _persistBaselineState(
       baselineStatus: 'not_started',
@@ -6372,6 +7013,8 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
       targetHoldSec: 0.0,
       baselineCompletedAt: null,
     );
+    await BaselineDataService.clearAttempts(widget.userInfo.participantId);
+    _baselineAttemptRecords.clear();
 
     if (mounted) {
       setState(() {});
@@ -6384,85 +7027,115 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
     if (!_tracker.hasRecentWindow) return;
 
     final DateTime now = DateTime.now();
-    final double angleDeg = _signedAngleDeg;
-    final double angleMean = _tracker.recentMeanAngleDeg;
-    final double angleVariance = _tracker.recentVarianceDeg;
+    final double signedAngleDeg = _signedAngleDeg;
     final MaximumHoldThresholdSettings settings = _thresholdSettings;
+    if (_restCenterDeg == null) {
+      _restCaptureStartedAt ??= now;
+      _restSamplesDeg.add(signedAngleDeg);
+      _appendLivePoint(now);
+      final int restCaptureMs = now
+          .difference(_restCaptureStartedAt!)
+          .inMilliseconds;
+      if (restCaptureMs >= 3000) {
+        _restCenterDeg = medianOf(_restSamplesDeg);
+        _baselineAttemptPhase = BaselineAttemptPhase.inhaleAndHold;
+        _statusMessage = 'Inhale deeply and hold as long as possible.';
+      } else {
+        _statusMessage = 'Capturing resting position...';
+      }
+      return;
+    }
+
+    final double angleDeltaDeg = signedAngleDeg - _restCenterDeg!;
+    _rollingAngleDeltaWindow.add(angleDeltaDeg);
+    if (_rollingAngleDeltaWindow.length > 100) {
+      _rollingAngleDeltaWindow.removeAt(0);
+    }
+    _appendLivePoint(now);
+
+    final double rollingStdDev = _rollingAngleDeltaWindow.length < 2
+        ? 0.0
+        : stdDevOf(_rollingAngleDeltaWindow);
+    final double rollingVariance = _rollingAngleDeltaWindow.length < 2
+        ? 0.0
+        : varianceOf(_rollingAngleDeltaWindow);
     final bool flatEnough =
         _tracker.smoothedAngleVelocityDegS.abs() <=
         settings.holdEntryVelocityThresholdDegS;
+    final bool candidateReady =
+        flatEnough && rollingStdDev <= settings.candidateVarianceThresholdDeg;
+
+    if (_holdTargetCenterDeg == null) {
+      _statusMessage = 'Inhale deeply and hold as long as possible.';
+      _baselineAttemptPhase = BaselineAttemptPhase.inhaleAndHold;
+      if (candidateReady && angleDeltaDeg.abs() >= 1.0) {
+        _holdCandidateStartedAt ??= now;
+        _candidateHoldSamplesDeg.add(angleDeltaDeg);
+        if (_candidateHoldSamplesDeg.length > 100) {
+          _candidateHoldSamplesDeg.removeAt(0);
+        }
+        _holdCandidateGlitches = 0;
+        if (now.difference(_holdCandidateStartedAt!).inMilliseconds >= 1000) {
+          await _setCurrentPositionAsHoldTarget(now: now);
+        }
+        return;
+      }
+
+      if (_holdCandidateStartedAt != null) {
+        _holdCandidateGlitches += 1;
+        if (_holdCandidateGlitches > _holdCandidateGlitchTolerance) {
+          _holdCandidateStartedAt = null;
+          _holdCandidateGlitches = 0;
+          _candidateHoldSamplesDeg.clear();
+        }
+      }
+      return;
+    }
 
     if (_trialActive) {
       _currentTrialElapsedSeconds =
           now.difference(_trialStartedAt!).inMilliseconds / 1000.0;
+      _activeHoldDeltaSamples.add(angleDeltaDeg);
       final bool insideBand =
-          angleDeg >= _trialBandCenterDeg! - _trialBandToleranceDeg! &&
-          angleDeg <= _trialBandCenterDeg! + _trialBandToleranceDeg!;
-      final bool varianceOk = angleVariance <= _trialVarianceLimitDeg!;
-      final double directionalDepartureDeg = angleMean - _trialBandCenterDeg!;
-      final double velocityDegS = _tracker.smoothedAngleVelocityDegS;
-      final bool movingAwayFromCenter =
-          directionalDepartureDeg.abs() >= settings.directionalExitDeltaDeg &&
-          velocityDegS.abs() >= settings.directionalExitVelocityThresholdDegS &&
-          directionalDepartureDeg.sign == velocityDegS.sign;
+          angleDeltaDeg >= (_holdLowerBoundDeg ?? double.negativeInfinity) &&
+          angleDeltaDeg <= (_holdUpperBoundDeg ?? double.infinity);
+      final bool rmsOk =
+          rollingStdDev <= (_effectiveRmsThresholdDeg ?? double.infinity);
+      final bool varianceOk =
+          rollingVariance <=
+          (_effectiveVarianceThresholdDeg ?? double.infinity);
+      final bool stableEnough = rmsOk && varianceOk;
 
-      if (insideBand && varianceOk && !movingAwayFromCenter) {
+      _updatePhaseLabel(
+        withinRange: insideBand && stableEnough,
+        unstableMovement: insideBand && !stableEnough,
+      );
+
+      if (insideBand && stableEnough) {
         _holdExitStartedAt = null;
+        _statusMessage = 'Within range. Keep holding.';
         return;
       }
 
       _holdExitStartedAt ??= now;
+      if (insideBand && !stableEnough) {
+        _statusMessage = 'Unstable movement detected';
+      } else {
+        _statusMessage = 'Out of range';
+      }
+
       if (now.difference(_holdExitStartedAt!).inMilliseconds <
-          settings.holdExitRequiredMs) {
+          _effectiveDropoutGraceMs) {
         return;
       }
 
       await _finalizeTrialForReview(
         elapsedSeconds: _currentTrialElapsedSeconds,
+        endedReason: insideBand && !stableEnough
+            ? 'Unstable movement detected.'
+            : 'Hold ended after moving out of range.',
       );
       return;
-    }
-
-    if (_trials.length >= _requiredTrials) return;
-
-    final bool candidateReady =
-        flatEnough && angleVariance <= settings.candidateVarianceThresholdDeg;
-    if (candidateReady) {
-      _holdCandidateStartedAt ??= now;
-      _holdCandidateGlitches = 0;
-      if (now.difference(_holdCandidateStartedAt!).inMilliseconds >=
-          settings.holdStableRequiredMs) {
-        _trialActive = true;
-        _trialStartedAt = now;
-        _currentTrialElapsedSeconds = 0.0;
-        _trialBandCenterDeg = angleMean;
-        _trialBandToleranceDeg = max(
-          settings.bandToleranceFloorDeg,
-          angleVariance * settings.bandToleranceVarianceMultiplier +
-              settings.bandToleranceOffsetDeg,
-        );
-        _trialVarianceLimitDeg = max(
-          settings.varianceLimitFloorDeg,
-          angleVariance * settings.varianceLimitVarianceMultiplier +
-              settings.varianceLimitOffsetDeg,
-        );
-        _holdExitStartedAt = null;
-        _statusMessage =
-            'Trial $_nextTrialNumber active. Minor micromovements are tolerated while you hold.';
-        await _haptics.start(
-          amplitude: _currentAmplitude(),
-          pitchHz: _currentPitchHz(),
-        );
-      }
-      return;
-    }
-
-    if (_holdCandidateStartedAt != null) {
-      _holdCandidateGlitches += 1;
-      if (_holdCandidateGlitches > _holdCandidateGlitchTolerance) {
-        _holdCandidateStartedAt = null;
-        _holdCandidateGlitches = 0;
-      }
     }
   }
 
@@ -6594,6 +7267,255 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
     );
   }
 
+  void _updateHoldPositionBand(SimpleHoldLevel level) {
+    setState(() {
+      _holdPositionBandLevel = level;
+      _statusMessage = _holdTargetCenterDeg == null
+          ? 'Hold position band updated. Bounds will appear after the hold target is detected.'
+          : 'Hold position band updated.';
+    });
+    unawaited(_saveCurrentThresholdSelection());
+  }
+
+  void _updateMotionSensitivity(SimpleHoldLevel level) {
+    setState(() {
+      _motionSensitivityLevel = level;
+      _statusMessage = 'Motion sensitivity updated.';
+    });
+    unawaited(_saveCurrentThresholdSelection());
+  }
+
+  void _updateAlertDelay(AlertDelayLevel level) {
+    setState(() {
+      _alertDelayLevel = level;
+      _statusMessage = 'Alert delay updated.';
+    });
+    unawaited(_saveCurrentThresholdSelection());
+  }
+
+  (String, Color) _baselineStatusChip() {
+    switch (_baselineAttemptPhase) {
+      case BaselineAttemptPhase.restCapture:
+        return ('Rest capture', const Color(0xFF2563EB));
+      case BaselineAttemptPhase.inhaleAndHold:
+        return ('Inhale and hold', const Color(0xFF6D28D9));
+      case BaselineAttemptPhase.withinRange:
+        return ('Within range', const Color(0xFF15803D));
+      case BaselineAttemptPhase.outOfRange:
+        return ('Out of range', const Color(0xFFB45309));
+      case BaselineAttemptPhase.unstableMovement:
+        return ('Unstable movement', const Color(0xFFD97706));
+      case BaselineAttemptPhase.holdEnded:
+        return ('Hold ended', const Color(0xFFB42318));
+      case BaselineAttemptPhase.idle:
+        return ('Ready', const Color(0xFF6B7280));
+    }
+  }
+
+  Widget _buildBaselineChoiceControl<T>({
+    required String label,
+    required String description,
+    required List<T> options,
+    required T selected,
+    required String Function(T value) labelFor,
+    required ValueChanged<T> onSelected,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF8FAFC),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: const Color(0xFFD9E3F0)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            description,
+            style: const TextStyle(color: Colors.black54, height: 1.35),
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            child: SegmentedButton<T>(
+              segments: options
+                  .map<ButtonSegment<T>>(
+                    (T option) => ButtonSegment<T>(
+                      value: option,
+                      label: Text(labelFor(option)),
+                    ),
+                  )
+                  .toList(),
+              selected: <T>{selected},
+              onSelectionChanged: (Set<T> selection) {
+                if (selection.isEmpty) return;
+                onSelected(selection.first);
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLiveSignalChart() {
+    if (_liveSignalSpots.isEmpty) {
+      return Container(
+        height: 260,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: const Color(0xFFF8FAFC),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: const Color(0xFFD9E3F0)),
+        ),
+        child: const Text(
+          'Live signal will appear when the test starts.',
+          style: TextStyle(color: Colors.black54, fontWeight: FontWeight.w600),
+        ),
+      );
+    }
+
+    final double minX = _liveSignalSpots.first.x;
+    final double maxX = _liveSignalSpots.last.x <= minX
+        ? minX + 1.0
+        : _liveSignalSpots.last.x;
+    final List<double> yValues = _liveSignalSpots
+        .map((FlSpot spot) => spot.y)
+        .toList();
+    if (_holdUpperBoundDeg != null) yValues.add(_holdUpperBoundDeg!);
+    if (_holdLowerBoundDeg != null) yValues.add(_holdLowerBoundDeg!);
+    if (_holdTargetCenterDeg != null) yValues.add(_holdTargetCenterDeg!);
+    final double minY = (yValues.reduce(min) - 1.5);
+    final double maxY = (yValues.reduce(max) + 1.5);
+
+    return Container(
+      height: 280,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF8FAFC),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: const Color(0xFFD9E3F0)),
+      ),
+      child: LineChart(
+        LineChartData(
+          minX: minX,
+          maxX: maxX,
+          minY: minY,
+          maxY: maxY,
+          clipData: const FlClipData.all(),
+          gridData: const FlGridData(show: true),
+          titlesData: FlTitlesData(
+            leftTitles: AxisTitles(
+              axisNameWidget: const Padding(
+                padding: EdgeInsets.only(bottom: 8),
+                child: Text('Angle change from rest (deg)'),
+              ),
+              sideTitles: SideTitles(
+                showTitles: true,
+                reservedSize: 48,
+                getTitlesWidget: (double value, TitleMeta meta) => Text(
+                  value.toStringAsFixed(0),
+                  style: const TextStyle(fontSize: 11),
+                ),
+              ),
+            ),
+            bottomTitles: AxisTitles(
+              axisNameWidget: const Padding(
+                padding: EdgeInsets.only(top: 8),
+                child: Text('Time (s)'),
+              ),
+              sideTitles: SideTitles(
+                showTitles: true,
+                reservedSize: 28,
+                interval: max(1, ((maxX - minX) / 5).ceil()).toDouble(),
+                getTitlesWidget: (double value, TitleMeta meta) => Text(
+                  value.toStringAsFixed(0),
+                  style: const TextStyle(fontSize: 11),
+                ),
+              ),
+            ),
+            topTitles: const AxisTitles(
+              sideTitles: SideTitles(showTitles: false),
+            ),
+            rightTitles: const AxisTitles(
+              sideTitles: SideTitles(showTitles: false),
+            ),
+          ),
+          extraLinesData: ExtraLinesData(
+            horizontalLines: [
+              if (_holdTargetCenterDeg != null)
+                HorizontalLine(
+                  y: _holdTargetCenterDeg!,
+                  strokeWidth: 1.5,
+                  color: const Color(0xFF1D4ED8),
+                  dashArray: const [6, 4],
+                  label: HorizontalLineLabel(
+                    show: true,
+                    alignment: Alignment.topRight,
+                    labelResolver: (_) => 'Target',
+                  ),
+                ),
+              if (_holdUpperBoundDeg != null)
+                HorizontalLine(
+                  y: _holdUpperBoundDeg!,
+                  strokeWidth: 1.2,
+                  color: const Color(0xFF15803D),
+                  dashArray: const [4, 4],
+                ),
+              if (_holdLowerBoundDeg != null)
+                HorizontalLine(
+                  y: _holdLowerBoundDeg!,
+                  strokeWidth: 1.2,
+                  color: const Color(0xFF15803D),
+                  dashArray: const [4, 4],
+                ),
+            ],
+          ),
+          rangeAnnotations: RangeAnnotations(
+            horizontalRangeAnnotations: [
+              if (_holdUpperBoundDeg != null && _holdLowerBoundDeg != null)
+                HorizontalRangeAnnotation(
+                  y1: _holdLowerBoundDeg!,
+                  y2: _holdUpperBoundDeg!,
+                  color: const Color(0xFFDCFCE7).withValues(alpha: 0.45),
+                ),
+            ],
+          ),
+          lineTouchData: LineTouchData(
+            touchTooltipData: LineTouchTooltipData(
+              getTooltipItems: (List<LineBarSpot> touchedSpots) {
+                return touchedSpots.map((LineBarSpot spot) {
+                  return LineTooltipItem(
+                    '${spot.x.toStringAsFixed(1)} s\n${spot.y.toStringAsFixed(2)}°',
+                    const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  );
+                }).toList();
+              },
+            ),
+          ),
+          lineBarsData: [
+            LineChartBarData(
+              isCurved: false,
+              spots: _liveSignalSpots,
+              color: const Color(0xFF0F766E),
+              barWidth: 2.2,
+              dotData: const FlDotData(show: false),
+              belowBarData: BarAreaData(show: false),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_loadingBaselineState) {
@@ -6657,82 +7579,232 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
         userInfo: widget.userInfo,
         children: [
           SectionPanel(
-            title: 'Baseline Detection Setup',
+            title: 'Instruction Card',
             subtitle:
-                'This one-time page uses its own hold-detection thresholds because the reusable full calibration profile has not been created yet.',
+                'This page first captures your resting position, then tracks your maximum breath hold using participant-specific thresholds.',
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
+              children: const [
+                Text('1. Tap "Start Maximum Breath-Hold Test".'),
+                SizedBox(height: 8),
+                Text('2. Relax normally during the 3-second rest capture.'),
+                SizedBox(height: 8),
                 Text(
-                  'Fusion axis: $_fusionAxis • Invert sign: ${_invertFusionSign ? 'Yes' : 'No'}',
+                  '3. When prompted, inhale deeply and hold as long as possible.',
                 ),
-                const SizedBox(height: 6),
+                SizedBox(height: 8),
                 Text(
-                  'Entry rule: velocity <= ${_thresholdSettings.holdEntryVelocityThresholdDegS.toStringAsFixed(1)}°/s, variance <= ${_thresholdSettings.candidateVarianceThresholdDeg.toStringAsFixed(2)}°, stable for ${_thresholdSettings.holdStableRequiredMs} ms.',
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  'Exit rule: end the trial after ${_thresholdSettings.holdExitRequiredMs} ms outside hold, or sooner if the angle drifts ${_thresholdSettings.directionalExitDeltaDeg.toStringAsFixed(1)}° away from the hold center with clear exit motion.',
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: DropdownButtonFormField<String>(
-                        initialValue: _fusionAxis,
-                        decoration: const InputDecoration(
-                          labelText: 'Fusion axis',
-                        ),
-                        items: const [
-                          DropdownMenuItem(value: 'X', child: Text('X')),
-                          DropdownMenuItem(value: 'Y', child: Text('Y')),
-                          DropdownMenuItem(value: 'Z', child: Text('Z')),
-                        ],
-                        onChanged:
-                            _isTesting ||
-                                _trials.isNotEmpty ||
-                                _hasPendingTrialReview
-                            ? null
-                            : (String? value) {
-                                if (value == null) return;
-                                setState(() => _fusionAxis = value);
-                              },
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: const Text('Invert sign'),
-                        value: _invertFusionSign,
-                        onChanged:
-                            _isTesting ||
-                                _trials.isNotEmpty ||
-                                _hasPendingTrialReview
-                            ? null
-                            : (bool value) {
-                                setState(() => _invertFusionSign = value);
-                              },
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                OutlinedButton.icon(
-                  onPressed: _isTesting || _hasPendingTrialReview
-                      ? null
-                      : _openMaximumHoldThresholdSettings,
-                  icon: const Icon(Icons.tune),
-                  label: const Text('Adjust Baseline Thresholds'),
+                  '4. The chart and threshold bounds will update live during the attempt.',
                 ),
               ],
             ),
           ),
           const SizedBox(height: 16),
           SectionPanel(
-            title: 'Maximum Breath-Hold Test',
+            title: 'Baseline Detection Setup',
             subtitle:
-                'Each Start Trial begins one trial only. The timer runs only while this baseline detector considers the hold stable enough.',
+                'Use the simple controls below to decide how tightly the baseline detector should follow your hold position.',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Adjust Baseline Thresholds',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 12),
+                _buildBaselineChoiceControl<SimpleHoldLevel>(
+                  label: 'Hold Position Band',
+                  description:
+                      'Controls how closely your breath-hold position must stay near the target.',
+                  options: SimpleHoldLevel.values,
+                  selected: _holdPositionBandLevel,
+                  labelFor: (SimpleHoldLevel level) => level.label,
+                  onSelected: _updateHoldPositionBand,
+                ),
+                const SizedBox(height: 12),
+                _buildBaselineChoiceControl<SimpleHoldLevel>(
+                  label: 'Motion Sensitivity',
+                  description:
+                      'Controls how much movement is allowed while you are holding.',
+                  options: SimpleHoldLevel.values,
+                  selected: _motionSensitivityLevel,
+                  labelFor: (SimpleHoldLevel level) => level.label,
+                  onSelected: _updateMotionSensitivity,
+                ),
+                const SizedBox(height: 12),
+                _buildBaselineChoiceControl<AlertDelayLevel>(
+                  label: 'Alert Delay',
+                  description:
+                      'Controls how quickly the app warns you after moving out of range.',
+                  options: AlertDelayLevel.values,
+                  selected: _alertDelayLevel,
+                  labelFor: (AlertDelayLevel level) => level.label,
+                  onSelected: _updateAlertDelay,
+                ),
+                const SizedBox(height: 14),
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF8FAFC),
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: const Color(0xFFD9E3F0)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        _holdTargetCenterDeg == null
+                            ? 'Bounds will appear after the hold target is detected.'
+                            : 'Current band: ${_holdLowerBoundDeg!.toStringAsFixed(1)}° to ${_holdUpperBoundDeg!.toStringAsFixed(1)}°',
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        _effectiveVarianceThresholdDeg == null
+                            ? 'Motion threshold will appear after the hold target is detected.'
+                            : 'Motion threshold: RMS ${_effectiveRmsThresholdDeg!.toStringAsFixed(2)}°, variance ${_effectiveVarianceThresholdDeg!.toStringAsFixed(2)}°',
+                        style: const TextStyle(color: Colors.black54),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                ExpansionTile(
+                  tilePadding: EdgeInsets.zero,
+                  childrenPadding: const EdgeInsets.only(bottom: 8),
+                  title: const Text(
+                    'Advanced Settings',
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  subtitle: const Text(
+                    'Technical baseline detector parameters for research or troubleshooting.',
+                  ),
+                  onExpansionChanged: (bool expanded) {
+                    setState(() => _showAdvancedBaselineSettings = expanded);
+                  },
+                  initiallyExpanded: _showAdvancedBaselineSettings,
+                  children: [
+                    Text(
+                      'Fusion axis: $_fusionAxis • Invert sign: ${_invertFusionSign ? 'Yes' : 'No'}',
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Entry velocity <= ${_thresholdSettings.holdEntryVelocityThresholdDegS.toStringAsFixed(1)}°/s • candidate variance <= ${_thresholdSettings.candidateVarianceThresholdDeg.toStringAsFixed(2)}°',
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Directional exit: ${_thresholdSettings.directionalExitDeltaDeg.toStringAsFixed(1)}° at ${_thresholdSettings.directionalExitVelocityThresholdDegS.toStringAsFixed(2)}°/s',
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: DropdownButtonFormField<String>(
+                            initialValue: _fusionAxis,
+                            decoration: const InputDecoration(
+                              labelText: 'Fusion axis',
+                            ),
+                            items: const [
+                              DropdownMenuItem(value: 'X', child: Text('X')),
+                              DropdownMenuItem(value: 'Y', child: Text('Y')),
+                              DropdownMenuItem(value: 'Z', child: Text('Z')),
+                            ],
+                            onChanged:
+                                _isTesting ||
+                                    _trials.isNotEmpty ||
+                                    _hasPendingTrialReview
+                                ? null
+                                : (String? value) {
+                                    if (value == null) return;
+                                    setState(() => _fusionAxis = value);
+                                  },
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: SwitchListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: const Text('Invert sign'),
+                            value: _invertFusionSign,
+                            onChanged:
+                                _isTesting ||
+                                    _trials.isNotEmpty ||
+                                    _hasPendingTrialReview
+                                ? null
+                                : (bool value) {
+                                    setState(() => _invertFusionSign = value);
+                                  },
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    OutlinedButton.icon(
+                      onPressed: _isTesting || _hasPendingTrialReview
+                          ? null
+                          : _openMaximumHoldThresholdSettings,
+                      icon: const Icon(Icons.tune),
+                      label: const Text('Open Advanced Thresholds'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          SectionPanel(
+            title: 'Live Signal Monitor',
+            subtitle:
+                'The chart streams angle change from rest during each maximum breath-hold attempt and overlays the hold target band when available.',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _buildLiveSignalChart(),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Builder(
+                      builder: (BuildContext context) {
+                        final (String label, Color color) =
+                            _baselineStatusChip();
+                        return Chip(
+                          label: Text(label),
+                          backgroundColor: color.withValues(alpha: 0.12),
+                          labelStyle: TextStyle(
+                            color: color,
+                            fontWeight: FontWeight.w700,
+                          ),
+                          side: BorderSide(color: color.withValues(alpha: 0.3)),
+                        );
+                      },
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        _restCenterDeg == null
+                            ? 'Rest center will be captured at the start of the test.'
+                            : 'Rest center ${_restCenterDeg!.toStringAsFixed(1)}° • Hold target ${_holdTargetCenterDeg?.toStringAsFixed(1) ?? '--'}°',
+                        style: const TextStyle(color: Colors.black54),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  onPressed: (!_isTesting || _restCenterDeg == null)
+                      ? null
+                      : () => _setCurrentPositionAsHoldTarget(manual: true),
+                  icon: const Icon(Icons.gps_fixed),
+                  label: const Text('Set Current Position as Hold Target'),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          SectionPanel(
+            title: 'Maximum Breath-Hold Attempts',
+            subtitle:
+                'Each attempt begins with a 3-second rest capture, then starts the live hold monitor and duration timer.',
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -6763,12 +7835,12 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
                   children: [
                     Expanded(
                       child: MetricTile(
-                        label: 'Live angle',
+                        label: 'Live delta',
                         value: _isTesting || _trialActive
-                            ? '${_signedAngleDeg.toStringAsFixed(1)}°'
+                            ? '${_currentAngleDeltaDeg.toStringAsFixed(1)}°'
                             : 'Paused',
                         subtitle: _isTesting || _trialActive
-                            ? 'Velocity ${_tracker.smoothedAngleVelocityDegS.toStringAsFixed(1)}°/s'
+                            ? 'Elapsed ${_testStartAt == null ? '--' : (_liveSignalSpots.isEmpty ? '0.0 s' : '${_liveSignalSpots.last.x.toStringAsFixed(1)} s')}'
                             : 'Sensors stop between maximum-hold trials',
                       ),
                     ),
@@ -6784,11 +7856,11 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
                 ),
                 const SizedBox(height: 14),
                 if (_trialActive &&
-                    _trialBandCenterDeg != null &&
-                    _trialBandToleranceDeg != null &&
-                    _trialVarianceLimitDeg != null)
+                    _holdTargetCenterDeg != null &&
+                    _holdLowerBoundDeg != null &&
+                    _holdUpperBoundDeg != null)
                   Text(
-                    'Active hold band: ${(_trialBandCenterDeg! - _trialBandToleranceDeg!).toStringAsFixed(1)}° to ${(_trialBandCenterDeg! + _trialBandToleranceDeg!).toStringAsFixed(1)}° • variance limit ${_trialVarianceLimitDeg!.toStringAsFixed(2)}°',
+                    'Active hold band: ${_holdLowerBoundDeg!.toStringAsFixed(1)}° to ${_holdUpperBoundDeg!.toStringAsFixed(1)}° • RMS ${_effectiveRmsThresholdDeg?.toStringAsFixed(2) ?? '--'}° • variance ${_effectiveVarianceThresholdDeg?.toStringAsFixed(2) ?? '--'}°',
                     style: TextStyle(
                       fontSize: 13,
                       color: Colors.black.withValues(alpha: 0.62),
@@ -6804,9 +7876,18 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
                             : _startTest,
                         child: Text(
                           _isTesting
-                              ? 'Testing...'
-                              : 'Start Trial $_nextTrialNumber',
+                              ? 'Running...'
+                              : 'Start Maximum Breath-Hold Test',
                         ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: !_isTesting && !_trialActive
+                            ? null
+                            : _manuallyStopAttempt,
+                        child: const Text('Stop'),
                       ),
                     ),
                     const SizedBox(width: 12),
@@ -6876,13 +7957,17 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
           ],
           const SizedBox(height: 16),
           SectionPanel(
-            title: 'Measured Trial Durations',
+            title: 'Completed Attempts Summary',
             subtitle:
                 'The average of the 3 confirmed durations becomes the user’s maximum hold duration.',
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 ...List<Widget>.generate(_requiredTrials, (int index) {
+                  final BaselineAttemptRecord? record =
+                      index < _baselineAttemptRecords.length
+                      ? _baselineAttemptRecords[index]
+                      : null;
                   final String value = index < _trials.length
                       ? formatSeconds(_trials[index].durationSeconds)
                       : '--';
@@ -6898,9 +7983,23 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
                       border: Border.all(color: const Color(0xFFD9E3F0)),
                     ),
                     child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('Trial ${index + 1}'),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('Attempt ${index + 1}'),
+                              const SizedBox(height: 4),
+                              Text(
+                                record == null
+                                    ? 'RMS -- • Variance --'
+                                    : 'RMS ${record.rmsDuringHold.toStringAsFixed(2)}° • Variance ${record.varianceDuringHold.toStringAsFixed(2)}°',
+                                style: const TextStyle(color: Colors.black54),
+                              ),
+                            ],
+                          ),
+                        ),
                         Text(
                           value,
                           style: const TextStyle(fontWeight: FontWeight.w700),
