@@ -152,8 +152,8 @@ class PersistedUserSession {
     required this.registeredAt,
   });
 
-  Map<String, Object> toJson() {
-    return <String, Object>{
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
       'name': userInfo.name,
       'participantId': userInfo.participantId,
       'registeredAt': registeredAt.toIso8601String(),
@@ -176,8 +176,12 @@ class ParticipantProfile {
   final String displayName;
   final DateTime createdAt;
   final DateTime studyStartDate;
+  final String baselineStatus;
+  final List<double> maxHoldAttemptsSec;
+  final int maxHoldAttemptsCompleted;
   final double baselineMaxHoldMeanSec;
   final double targetHoldSec;
+  final DateTime? baselineCompletedAt;
   final int preferredHapticAmplitude;
   final double preferredHapticPitchHz;
   final String preferredFusionAxis;
@@ -188,8 +192,12 @@ class ParticipantProfile {
     required this.displayName,
     required this.createdAt,
     required this.studyStartDate,
+    required this.baselineStatus,
+    required this.maxHoldAttemptsSec,
+    required this.maxHoldAttemptsCompleted,
     required this.baselineMaxHoldMeanSec,
     required this.targetHoldSec,
+    required this.baselineCompletedAt,
     required this.preferredHapticAmplitude,
     required this.preferredHapticPitchHz,
     required this.preferredFusionAxis,
@@ -197,14 +205,24 @@ class ParticipantProfile {
   });
 
   bool get hasBaselineSetup =>
-      baselineMaxHoldMeanSec > 0 && targetHoldSec > 0;
+      baselineStatus == 'completed' &&
+      maxHoldAttemptsCompleted >= 3 &&
+      baselineMaxHoldMeanSec > 0 &&
+      targetHoldSec > 0;
+
+  bool get hasBaselineProgress =>
+      maxHoldAttemptsCompleted > 0 || baselineStatus == 'in_progress';
 
   ParticipantProfile copyWith({
     String? displayName,
     DateTime? createdAt,
     DateTime? studyStartDate,
+    String? baselineStatus,
+    List<double>? maxHoldAttemptsSec,
+    int? maxHoldAttemptsCompleted,
     double? baselineMaxHoldMeanSec,
     double? targetHoldSec,
+    Object? baselineCompletedAt = _participantFieldUnchanged,
     int? preferredHapticAmplitude,
     double? preferredHapticPitchHz,
     String? preferredFusionAxis,
@@ -215,9 +233,18 @@ class ParticipantProfile {
       displayName: displayName ?? this.displayName,
       createdAt: createdAt ?? this.createdAt,
       studyStartDate: studyStartDate ?? this.studyStartDate,
+      baselineStatus: baselineStatus ?? this.baselineStatus,
+      maxHoldAttemptsSec:
+          maxHoldAttemptsSec ?? List<double>.from(this.maxHoldAttemptsSec),
+      maxHoldAttemptsCompleted:
+          maxHoldAttemptsCompleted ?? this.maxHoldAttemptsCompleted,
       baselineMaxHoldMeanSec:
           baselineMaxHoldMeanSec ?? this.baselineMaxHoldMeanSec,
       targetHoldSec: targetHoldSec ?? this.targetHoldSec,
+      baselineCompletedAt:
+          identical(baselineCompletedAt, _participantFieldUnchanged)
+          ? this.baselineCompletedAt
+          : baselineCompletedAt as DateTime?,
       preferredHapticAmplitude:
           preferredHapticAmplitude ?? this.preferredHapticAmplitude,
       preferredHapticPitchHz:
@@ -228,14 +255,18 @@ class ParticipantProfile {
     );
   }
 
-  Map<String, Object> toJson() {
-    return <String, Object>{
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
       'participantId': participantId,
       'displayName': displayName,
       'createdAt': createdAt.toIso8601String(),
       'studyStartDate': studyStartDate.toIso8601String(),
+      'baselineStatus': baselineStatus,
+      'maxHoldAttemptsSec': maxHoldAttemptsSec,
+      'maxHoldAttemptsCompleted': maxHoldAttemptsCompleted,
       'baselineMaxHoldMeanSec': baselineMaxHoldMeanSec,
       'targetHoldSec': targetHoldSec,
+      'baselineCompletedAt': baselineCompletedAt?.toIso8601String(),
       'preferredHapticAmplitude': preferredHapticAmplitude,
       'preferredHapticPitchHz': preferredHapticPitchHz,
       'preferredFusionAxis': preferredFusionAxis,
@@ -249,11 +280,25 @@ class ParticipantProfile {
       displayName: json['displayName'] as String,
       createdAt: DateTime.parse(json['createdAt'] as String),
       studyStartDate: DateTime.parse(json['studyStartDate'] as String),
+      baselineStatus:
+          json['baselineStatus'] as String? ??
+          (((json['baselineMaxHoldMeanSec'] as num?)?.toDouble() ?? 0.0) > 0 &&
+                  ((json['targetHoldSec'] as num?)?.toDouble() ?? 0.0) > 0
+              ? 'completed'
+              : 'not_started'),
+      maxHoldAttemptsSec: ((json['maxHoldAttemptsSec'] as List<dynamic>?) ?? [])
+          .map((dynamic value) => (value as num).toDouble())
+          .toList(),
+      maxHoldAttemptsCompleted:
+          json['maxHoldAttemptsCompleted'] as int? ??
+          ((json['maxHoldAttemptsSec'] as List<dynamic>?)?.length ?? 0),
       baselineMaxHoldMeanSec:
           (json['baselineMaxHoldMeanSec'] as num?)?.toDouble() ?? 0.0,
       targetHoldSec: (json['targetHoldSec'] as num?)?.toDouble() ?? 0.0,
-      preferredHapticAmplitude:
-          json['preferredHapticAmplitude'] as int? ?? 180,
+      baselineCompletedAt: (json['baselineCompletedAt'] as String?) == null
+          ? null
+          : DateTime.parse(json['baselineCompletedAt'] as String),
+      preferredHapticAmplitude: json['preferredHapticAmplitude'] as int? ?? 180,
       preferredHapticPitchHz:
           (json['preferredHapticPitchHz'] as num?)?.toDouble() ?? 6.0,
       preferredFusionAxis: json['preferredFusionAxis'] as String? ?? 'X',
@@ -262,6 +307,8 @@ class ParticipantProfile {
     );
   }
 }
+
+const Object _participantFieldUnchanged = Object();
 
 class MaximumHoldTrialResult {
   final double durationSeconds;
@@ -439,7 +486,8 @@ class DayTrainingRecord {
       calendarDate: calendarDate ?? this.calendarDate,
       studyDayIndex: studyDayIndex ?? this.studyDayIndex,
       activeDailyCalibrationProfileId:
-          activeDailyCalibrationProfileId ?? this.activeDailyCalibrationProfileId,
+          activeDailyCalibrationProfileId ??
+          this.activeDailyCalibrationProfileId,
       trainCount: trainCount ?? this.trainCount,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
@@ -1720,10 +1768,7 @@ class DibhDataPaths {
 
   static Future<List<Directory>> listParticipantDirectories() async {
     final Directory directory = await participantsDirectory();
-    return directory
-        .listSync()
-        .whereType<Directory>()
-        .toList()
+    return directory.listSync().whereType<Directory>().toList()
       ..sort((Directory a, Directory b) => a.path.compareTo(b.path));
   }
 
@@ -1805,7 +1850,8 @@ class ParticipantService {
     if (_currentParticipantCache != null) {
       return _currentParticipantCache;
     }
-    final PersistedUserSession? currentUser = await CurrentUserStore.loadCurrentUser();
+    final PersistedUserSession? currentUser =
+        await CurrentUserStore.loadCurrentUser();
     if (currentUser == null) return null;
     final ParticipantProfile? profile = await loadParticipantProfile(
       currentUser.userInfo.participantId,
@@ -1863,8 +1909,12 @@ class ParticipantService {
           displayName: displayName,
           createdAt: DateTime.now(),
           studyStartDate: DateTime.now(),
+          baselineStatus: 'not_started',
+          maxHoldAttemptsSec: const <double>[],
+          maxHoldAttemptsCompleted: 0,
           baselineMaxHoldMeanSec: 0.0,
           targetHoldSec: 0.0,
+          baselineCompletedAt: null,
           preferredHapticAmplitude: 180,
           preferredHapticPitchHz: 6.0,
           preferredFusionAxis: 'X',
@@ -1879,7 +1929,8 @@ class ParticipantService {
       profile.participantId,
     );
     await file.writeAsString(jsonEncode(profile.toJson()));
-    final PersistedUserSession? currentUser = await CurrentUserStore.loadCurrentUser();
+    final PersistedUserSession? currentUser =
+        await CurrentUserStore.loadCurrentUser();
     if (currentUser != null &&
         currentUser.userInfo.participantId == profile.participantId) {
       _currentParticipantCache = profile;
@@ -1929,7 +1980,9 @@ class DayTrainingService {
   ) async {
     final File file = await DibhDataPaths.dayRecordsFile(participantId);
     await file.writeAsString(
-      jsonEncode(records.map((DayTrainingRecord item) => item.toJson()).toList()),
+      jsonEncode(
+        records.map((DayTrainingRecord item) => item.toJson()).toList(),
+      ),
     );
   }
 
@@ -1964,7 +2017,8 @@ class DayTrainingService {
     final List<DayTrainingRecord> records = await loadRecordsForParticipant(
       participantId,
     );
-    final DayTrainingRecord? existing = records.cast<DayTrainingRecord?>()
+    final DayTrainingRecord? existing = records
+        .cast<DayTrainingRecord?>()
         .firstWhere(
           (DayTrainingRecord? record) => record?.calendarDate == today,
           orElse: () => null,
@@ -1975,7 +2029,9 @@ class DayTrainingService {
         await ParticipantService.loadParticipantProfile(participantId);
     final int nextStudyDayIndex = records.isEmpty
         ? 1
-        : records.map((DayTrainingRecord item) => item.studyDayIndex).reduce(max) +
+        : records
+                  .map((DayTrainingRecord item) => item.studyDayIndex)
+                  .reduce(max) +
               1;
     final DayTrainingRecord record = DayTrainingRecord(
       participantId: participantId,
@@ -1999,14 +2055,17 @@ class DayTrainingService {
     final List<DayTrainingRecord> records = await loadRecordsForParticipant(
       participantId,
     );
-    final DayTrainingRecord? existing = records.cast<DayTrainingRecord?>()
+    final DayTrainingRecord? existing = records
+        .cast<DayTrainingRecord?>()
         .firstWhere(
           (DayTrainingRecord? record) => record?.calendarDate == calendarDate,
           orElse: () => null,
         );
     if (existing != null) return existing.studyDayIndex;
     if (records.isEmpty) return 1;
-    return records.map((DayTrainingRecord item) => item.studyDayIndex).reduce(max) +
+    return records
+            .map((DayTrainingRecord item) => item.studyDayIndex)
+            .reduce(max) +
         1;
   }
 
@@ -2043,8 +2102,9 @@ class DayTrainingService {
     required int studyDayIndex,
     required String calibrationProfileId,
   }) async {
-    final DayTrainingRecord record =
-        await getOrCreateTodayRecord(participantId);
+    final DayTrainingRecord record = await getOrCreateTodayRecord(
+      participantId,
+    );
     final DayTrainingRecord updated = record.copyWith(
       activeDailyCalibrationProfileId: calibrationProfileId,
       updatedAt: DateTime.now(),
@@ -2092,12 +2152,13 @@ class CalibrationService {
     final Directory directory = await DibhDataPaths.calibrationsDirectory(
       participantId,
     );
-    final List<File> files = directory
-        .listSync()
-        .whereType<File>()
-        .where((File file) => file.path.endsWith('.json'))
-        .toList()
-      ..sort((File a, File b) => a.path.compareTo(b.path));
+    final List<File> files =
+        directory
+            .listSync()
+            .whereType<File>()
+            .where((File file) => file.path.endsWith('.json'))
+            .toList()
+          ..sort((File a, File b) => a.path.compareTo(b.path));
     final List<DailyCalibrationProfile> profiles = <DailyCalibrationProfile>[];
     for (final File file in files) {
       final String content = await file.readAsString();
@@ -2125,10 +2186,15 @@ class CalibrationService {
     final List<DailyCalibrationProfile> profiles =
         await listCalibrationsForParticipant(participantId);
     final List<DailyCalibrationProfile> matching = profiles
-        .where((DailyCalibrationProfile profile) => profile.studyDayIndex == studyDayIndex)
+        .where(
+          (DailyCalibrationProfile profile) =>
+              profile.studyDayIndex == studyDayIndex,
+        )
         .toList();
     if (matching.isEmpty) return 1;
-    return matching.map((DailyCalibrationProfile item) => item.version).reduce(max) +
+    return matching
+            .map((DailyCalibrationProfile item) => item.version)
+            .reduce(max) +
         1;
   }
 
@@ -2142,14 +2208,18 @@ class CalibrationService {
         _currentCalibrationKey!.startsWith(cachePrefix)) {
       return _cachedCalibration;
     }
-    final DayTrainingRecord? dayRecord = await DayTrainingService.getRecordForStudyDay(
-      participantId,
-      studyDayIndex,
-    );
+    final DayTrainingRecord? dayRecord =
+        await DayTrainingService.getRecordForStudyDay(
+          participantId,
+          studyDayIndex,
+        );
     final List<DailyCalibrationProfile> profiles =
         await listCalibrationsForParticipant(participantId);
     final List<DailyCalibrationProfile> matching = profiles
-        .where((DailyCalibrationProfile profile) => profile.studyDayIndex == studyDayIndex)
+        .where(
+          (DailyCalibrationProfile profile) =>
+              profile.studyDayIndex == studyDayIndex,
+        )
         .toList();
     if (matching.isEmpty) return null;
 
@@ -2237,7 +2307,9 @@ class CalibrationService {
     );
     history.add(profile);
     await file.writeAsString(
-      jsonEncode(history.map((SessionAlignmentProfile item) => item.toJson()).toList()),
+      jsonEncode(
+        history.map((SessionAlignmentProfile item) => item.toJson()).toList(),
+      ),
     );
   }
 }
@@ -2246,9 +2318,8 @@ class CalibrationProfileStore {
   const CalibrationProfileStore._();
 
   static Future<FullCalibrationProfile?> loadProfile(String userId) async {
-    final DayTrainingRecord? todayRecord = await DayTrainingService.getTodayRecord(
-      userId,
-    );
+    final DayTrainingRecord? todayRecord =
+        await DayTrainingService.getTodayRecord(userId);
     if (todayRecord == null) return null;
     return CalibrationService.getActiveDailyCalibration(
       userId,
@@ -2262,11 +2333,10 @@ class CalibrationProfileStore {
       return;
     }
 
-    final ParticipantProfile? participant = await ParticipantService
-        .loadParticipantProfile(profile.userId);
-    final DayTrainingRecord dayRecord = await DayTrainingService.getOrCreateTodayRecord(
-      profile.userId,
-    );
+    final ParticipantProfile? participant =
+        await ParticipantService.loadParticipantProfile(profile.userId);
+    final DayTrainingRecord dayRecord =
+        await DayTrainingService.getOrCreateTodayRecord(profile.userId);
     final DailyCalibrationProfile wrapped = DailyCalibrationProfile.fromBase(
       base: profile,
       participantId: profile.userId,
@@ -2282,14 +2352,20 @@ class CalibrationProfileStore {
   }
 
   static Future<List<SessionAlignmentProfile>> loadAlignmentHistory() async {
-    final List<Directory> participants = await DibhDataPaths.listParticipantDirectories();
+    final List<Directory> participants =
+        await DibhDataPaths.listParticipantDirectories();
     final List<SessionAlignmentProfile> history = <SessionAlignmentProfile>[];
     for (final Directory directory in participants) {
-      final String participantId =
-          directory.path.split(Platform.pathSeparator).last;
-      history.addAll(await CalibrationService.loadAlignmentHistory(participantId));
+      final String participantId = directory.path
+          .split(Platform.pathSeparator)
+          .last;
+      history.addAll(
+        await CalibrationService.loadAlignmentHistory(participantId),
+      );
     }
-    history.sort((a, b) => a.alignmentTimestamp.compareTo(b.alignmentTimestamp));
+    history.sort(
+      (a, b) => a.alignmentTimestamp.compareTo(b.alignmentTimestamp),
+    );
     return history;
   }
 
@@ -2343,10 +2419,12 @@ Future<void> persistCurrentUserSession({
   required UserRegistration userInfo,
   required DateTime fallbackRegisteredAt,
 }) async {
-  final ParticipantProfile? participant = await ParticipantService
-      .loadParticipantProfile(userInfo.participantId);
-  final PersistedUserSession? existing = await CurrentUserStore.loadCurrentUser();
-  final DateTime registeredAt = participant?.studyStartDate ??
+  final ParticipantProfile? participant =
+      await ParticipantService.loadParticipantProfile(userInfo.participantId);
+  final PersistedUserSession? existing =
+      await CurrentUserStore.loadCurrentUser();
+  final DateTime registeredAt =
+      participant?.studyStartDate ??
       ((existing != null &&
               existing.userInfo.participantId == userInfo.participantId)
           ? existing.registeredAt
@@ -2367,10 +2445,12 @@ class TrainingSessionStore {
 
   static Future<List<TrainingSessionSummary>> loadAll() async {
     final List<TrainingSessionSummary> summaries = <TrainingSessionSummary>[];
-    final List<Directory> participants = await DibhDataPaths.listParticipantDirectories();
+    final List<Directory> participants =
+        await DibhDataPaths.listParticipantDirectories();
     for (final Directory directory in participants) {
-      final String participantId =
-          directory.path.split(Platform.pathSeparator).last;
+      final String participantId = directory.path
+          .split(Platform.pathSeparator)
+          .last;
       summaries.addAll(await loadForUser(participantId));
     }
     summaries.sort((a, b) => a.completedAt.compareTo(b.completedAt));
@@ -2384,12 +2464,13 @@ class TrainingSessionStore {
     if (!await sessionsDirectory.exists()) {
       return <TrainingSessionSummary>[];
     }
-    final List<File> files = sessionsDirectory
-        .listSync(recursive: true)
-        .whereType<File>()
-        .where((File file) => file.path.endsWith('_summary.json'))
-        .toList()
-      ..sort((File a, File b) => a.path.compareTo(b.path));
+    final List<File> files =
+        sessionsDirectory
+            .listSync(recursive: true)
+            .whereType<File>()
+            .where((File file) => file.path.endsWith('_summary.json'))
+            .toList()
+          ..sort((File a, File b) => a.path.compareTo(b.path));
     final List<TrainingSessionSummary> summaries = <TrainingSessionSummary>[];
     for (final File file in files) {
       final String content = await file.readAsString();
@@ -2416,8 +2497,7 @@ class TrainingSessionStore {
                 alignmentFailureReason: summary.alignmentFailureReason,
                 calibrationProfileIdUsed: summary.calibrationProfileIdUsed,
                 thresholdSource: summary.thresholdSource,
-                fullRecalibrationTriggered:
-                    summary.fullRecalibrationTriggered,
+                fullRecalibrationTriggered: summary.fullRecalibrationTriggered,
                 currentRestCenter: summary.currentRestCenter,
                 currentAnchorHoldCenter: summary.currentAnchorHoldCenter,
                 currentRestToHoldDelta: summary.currentRestToHoldDelta,
@@ -2486,8 +2566,10 @@ class TrainingSessionStore {
 class TrainingLogService {
   const TrainingLogService._();
 
-  static Future<List<TrainingSessionRecord>> loadSessionsForCurrentUser() async {
-    final PersistedUserSession? currentUser = await CurrentUserStore.loadCurrentUser();
+  static Future<List<TrainingSessionRecord>>
+  loadSessionsForCurrentUser() async {
+    final PersistedUserSession? currentUser =
+        await CurrentUserStore.loadCurrentUser();
     if (currentUser == null) return <TrainingSessionRecord>[];
     return loadSessionsForParticipant(currentUser.userInfo.participantId);
   }
@@ -2497,8 +2579,7 @@ class TrainingLogService {
   ) async {
     final ParticipantProfile? participant =
         await ParticipantService.loadParticipantProfile(participantId);
-    final DateTime registeredAt =
-        participant?.studyStartDate ?? DateTime.now();
+    final DateTime registeredAt = participant?.studyStartDate ?? DateTime.now();
     final List<TrainingSessionSummary> summaries =
         await TrainingSessionStore.loadForUser(participantId);
     return summaries
@@ -2526,7 +2607,9 @@ class TrainingLogService {
     final List<TrainingSessionRecord> sessions =
         await loadSessionsForParticipant(participantId);
     return sessions
-        .where((TrainingSessionRecord item) => item.studyDayIndex == studyDayIndex)
+        .where(
+          (TrainingSessionRecord item) => item.studyDayIndex == studyDayIndex,
+        )
         .toList()
       ..sort((a, b) => a.trainingIndex.compareTo(b.trainingIndex));
   }
@@ -2834,6 +2917,76 @@ class RecorderSensitivitySettings {
 
   double get holdExitVarianceThresholdDeg =>
       holdVarianceThresholdDeg * holdExitVarianceMultiplier;
+
+  double get holdCenterDeg => (holdMinAngleDeg + holdMaxAngleDeg) / 2.0;
+
+  double get holdBandHalfWidthDeg => (holdMaxAngleDeg - holdMinAngleDeg) / 2.0;
+}
+
+enum SimpleHoldLevel { strict, balanced, forgiving }
+
+enum AlertDelayLevel { short, normal, long }
+
+enum HoldSensitivityPreset { strict, balanced, forgiving }
+
+extension SimpleHoldLevelX on SimpleHoldLevel {
+  String get label => switch (this) {
+    SimpleHoldLevel.strict => 'Strict',
+    SimpleHoldLevel.balanced => 'Balanced',
+    SimpleHoldLevel.forgiving => 'Forgiving',
+  };
+
+  double get rangeMultiplier => switch (this) {
+    SimpleHoldLevel.strict => 0.75,
+    SimpleHoldLevel.balanced => 1.00,
+    SimpleHoldLevel.forgiving => 1.25,
+  };
+
+  double get stabilityMultiplier => switch (this) {
+    SimpleHoldLevel.strict => 0.75,
+    SimpleHoldLevel.balanced => 1.00,
+    SimpleHoldLevel.forgiving => 1.50,
+  };
+}
+
+extension AlertDelayLevelX on AlertDelayLevel {
+  String get label => switch (this) {
+    AlertDelayLevel.short => 'Short',
+    AlertDelayLevel.normal => 'Normal',
+    AlertDelayLevel.long => 'Long',
+  };
+
+  int get dropoutGraceMs => switch (this) {
+    AlertDelayLevel.short => 200,
+    AlertDelayLevel.normal => 500,
+    AlertDelayLevel.long => 900,
+  };
+}
+
+extension HoldSensitivityPresetX on HoldSensitivityPreset {
+  String get label => switch (this) {
+    HoldSensitivityPreset.strict => 'Strict',
+    HoldSensitivityPreset.balanced => 'Balanced',
+    HoldSensitivityPreset.forgiving => 'Forgiving',
+  };
+
+  SimpleHoldLevel get holdRange => switch (this) {
+    HoldSensitivityPreset.strict => SimpleHoldLevel.strict,
+    HoldSensitivityPreset.balanced => SimpleHoldLevel.balanced,
+    HoldSensitivityPreset.forgiving => SimpleHoldLevel.forgiving,
+  };
+
+  SimpleHoldLevel get motionSensitivity => switch (this) {
+    HoldSensitivityPreset.strict => SimpleHoldLevel.strict,
+    HoldSensitivityPreset.balanced => SimpleHoldLevel.balanced,
+    HoldSensitivityPreset.forgiving => SimpleHoldLevel.forgiving,
+  };
+
+  AlertDelayLevel get alertDelay => switch (this) {
+    HoldSensitivityPreset.strict => AlertDelayLevel.short,
+    HoldSensitivityPreset.balanced => AlertDelayLevel.normal,
+    HoldSensitivityPreset.forgiving => AlertDelayLevel.long,
+  };
 }
 
 class LiveStreamSnapshot {
@@ -3643,7 +3796,6 @@ class AppBootstrapGate extends StatefulWidget {
 
 class _AppBootstrapGateState extends State<AppBootstrapGate> {
   PersistedUserSession? _persistedUser;
-  ParticipantProfile? _participantProfile;
   bool _loading = true;
 
   @override
@@ -3655,16 +3807,14 @@ class _AppBootstrapGateState extends State<AppBootstrapGate> {
   Future<void> _loadAppEntryState() async {
     final PersistedUserSession? persistedUser =
         await CurrentUserStore.loadCurrentUser();
-    ParticipantProfile? profile;
     if (persistedUser != null) {
-      profile = await ParticipantService.loadParticipantProfile(
+      await ParticipantService.loadParticipantProfile(
         persistedUser.userInfo.participantId,
       );
     }
     if (!mounted) return;
     setState(() {
       _persistedUser = persistedUser;
-      _participantProfile = profile;
       _loading = false;
     });
   }
@@ -3677,9 +3827,6 @@ class _AppBootstrapGateState extends State<AppBootstrapGate> {
     if (_persistedUser == null) {
       return const UserRegistrationPage();
     }
-    if (_participantProfile == null || !_participantProfile!.hasBaselineSetup) {
-      return PredeterminedSetupPage(userInfo: _persistedUser!.userInfo);
-    }
     return MainAppShell(
       userInfo: _persistedUser!.userInfo,
       registeredAt: _persistedUser!.registeredAt,
@@ -3689,6 +3836,8 @@ class _AppBootstrapGateState extends State<AppBootstrapGate> {
 
 const int defaultDailyPracticeGoal = 3;
 const int defaultPracticePlanDays = 7;
+const String baselineRequiredMessage =
+    'Baseline maximum-hold assessment is required before training. Please complete your maximum-hold tests first.';
 
 class AppDashboardSnapshot {
   final UserRegistration userInfo;
@@ -3711,9 +3860,8 @@ class AppDashboardSnapshot {
 
   String get todayKey => dayStamp(DateTime.now());
 
-  DayTrainingRecord? get todayDayRecord => dayTrainingRecords
-      .cast<DayTrainingRecord?>()
-      .firstWhere(
+  DayTrainingRecord? get todayDayRecord =>
+      dayTrainingRecords.cast<DayTrainingRecord?>().firstWhere(
         (DayTrainingRecord? record) => record?.calendarDate == todayKey,
         orElse: () => null,
       );
@@ -3721,7 +3869,9 @@ class AppDashboardSnapshot {
   int get studyDay {
     if (todayDayRecord != null) return todayDayRecord!.studyDayIndex;
     if (dayTrainingRecords.isEmpty) return 1;
-    return dayTrainingRecords.map((DayTrainingRecord item) => item.studyDayIndex).reduce(max) +
+    return dayTrainingRecords
+            .map((DayTrainingRecord item) => item.studyDayIndex)
+            .reduce(max) +
         1;
   }
 
@@ -3753,7 +3903,10 @@ class AppDashboardSnapshot {
 
   SessionAlignmentProfile? get todayLastAlignment {
     final List<SessionAlignmentProfile> matches = alignmentHistory
-        .where((item) => item.day == todayKey && item.userId == userInfo.participantId)
+        .where(
+          (item) =>
+              item.day == todayKey && item.userId == userInfo.participantId,
+        )
         .toList();
     if (matches.isEmpty) return null;
     matches.sort(
@@ -3809,9 +3962,8 @@ class _MainAppShellState extends State<MainAppShell> {
         await DayTrainingService.loadRecordsForParticipant(
           widget.userInfo.participantId,
         );
-    final DayTrainingRecord? todayRecord = await DayTrainingService.getTodayRecord(
-      widget.userInfo.participantId,
-    );
+    final DayTrainingRecord? todayRecord =
+        await DayTrainingService.getTodayRecord(widget.userInfo.participantId);
     final DailyCalibrationProfile? profile = todayRecord == null
         ? null
         : await CalibrationService.getActiveDailyCalibration(
@@ -3852,15 +4004,63 @@ class _MainAppShellState extends State<MainAppShell> {
     return buildSetupResultFromParticipantProfile(_participantProfile!);
   }
 
+  bool get _baselineCompleted => _participantProfile?.hasBaselineSetup == true;
+
+  Future<void> _openBaselineAssessment() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (BuildContext context) =>
+            PredeterminedSetupPage(userInfo: widget.userInfo),
+      ),
+    );
+    await _reloadDashboardData();
+  }
+
+  Future<bool> _showBaselineRequiredDialog() async {
+    final bool? continueBaseline = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext dialogContext) {
+        return AlertDialog(
+          title: const Text('Baseline Required'),
+          content: const Text(baselineRequiredMessage),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('Continue Baseline'),
+            ),
+          ],
+        );
+      },
+    );
+    return continueBaseline ?? false;
+  }
+
+  Future<bool> _ensureBaselineCompleted() async {
+    if (_baselineCompleted) return true;
+    final bool continueBaseline = await _showBaselineRequiredDialog();
+    if (continueBaseline && mounted) {
+      await _openBaselineAssessment();
+    }
+    return false;
+  }
+
   Future<void> _startNextSession() async {
-    final PredeterminedSetupResult? setupResult = _buildParticipantSetupResult();
-    if (setupResult == null) {
-      await _reassessBaseline();
+    if (!await _ensureBaselineCompleted()) {
       return;
     }
-    final DayTrainingRecord todayRecord = await DayTrainingService.getOrCreateTodayRecord(
-      widget.userInfo.participantId,
-    );
+    final PredeterminedSetupResult? setupResult =
+        _buildParticipantSetupResult();
+    if (setupResult == null) {
+      return;
+    }
+    final DayTrainingRecord todayRecord =
+        await DayTrainingService.getOrCreateTodayRecord(
+          widget.userInfo.participantId,
+        );
     final DailyCalibrationProfile? dailyCalibration =
         await CalibrationService.getActiveDailyCalibration(
           widget.userInfo.participantId,
@@ -3890,9 +4090,13 @@ class _MainAppShellState extends State<MainAppShell> {
   }
 
   Future<void> _recalibrate() async {
-    final PredeterminedSetupResult? setupResult = _buildParticipantSetupResult();
+    if (!await _ensureBaselineCompleted()) {
+      return;
+    }
+    if (!mounted) return;
+    final PredeterminedSetupResult? setupResult =
+        _buildParticipantSetupResult();
     if (setupResult == null) {
-      await _reassessBaseline();
       return;
     }
     await Navigator.of(context).push(
@@ -3907,13 +4111,7 @@ class _MainAppShellState extends State<MainAppShell> {
   }
 
   Future<void> _reassessBaseline() async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (BuildContext context) =>
-            PredeterminedSetupPage(userInfo: widget.userInfo),
-      ),
-    );
-    await _reloadDashboardData();
+    await _openBaselineAssessment();
   }
 
   Future<void> _switchUser() async {
@@ -3987,6 +4185,10 @@ class _MainAppShellState extends State<MainAppShell> {
       bottomNavigationBar: NavigationBar(
         selectedIndex: _selectedIndex,
         onDestinationSelected: (int index) {
+          if (index == 1 && !_baselineCompleted) {
+            unawaited(_ensureBaselineCompleted());
+            return;
+          }
           setState(() => _selectedIndex = index);
         },
         destinations: const [
@@ -4075,6 +4277,8 @@ class TodayScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final SessionAlignmentProfile? lastAlignment = snapshot.lastAlignment;
+    final bool baselineCompleted =
+        snapshot.participantProfile?.hasBaselineSetup == true;
 
     return Scaffold(
       appBar: AppBar(title: const Text('Today')),
@@ -4163,7 +4367,9 @@ class TodayScreen extends StatelessWidget {
                         Expanded(
                           child: MetricTile(
                             label: 'Daily calibration',
-                            value: snapshot.dailyCalibrationReady
+                            value: !baselineCompleted
+                                ? 'Baseline first'
+                                : snapshot.dailyCalibrationReady
                                 ? 'Ready'
                                 : 'Needs check',
                           ),
@@ -4185,7 +4391,11 @@ class TodayScreen extends StatelessWidget {
                     FilledButton.icon(
                       onPressed: onStartNextSession,
                       icon: const Icon(Icons.play_circle_outline),
-                      label: const Text('Start Next Session'),
+                      label: Text(
+                        baselineCompleted
+                            ? 'Start Next Session'
+                            : 'Complete Baseline First',
+                      ),
                     ),
                     const SizedBox(height: 10),
                     OutlinedButton.icon(
@@ -4289,7 +4499,8 @@ class TrainScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bool hasProfile = snapshot.participantProfile?.hasBaselineSetup == true;
+    final bool hasProfile =
+        snapshot.participantProfile?.hasBaselineSetup == true;
     final SessionAlignmentProfile? todayAlignment = snapshot.todayLastAlignment;
 
     return Scaffold(
@@ -4310,13 +4521,15 @@ class TrainScreen extends StatelessWidget {
                     Text(
                       snapshot.calibrationProfile != null
                           ? 'Active profile: ${snapshot.calibrationProfile!.calibrationProfileId}'
-                          : 'No daily calibration profile for today yet.',
+                          : (hasProfile
+                                ? 'No daily calibration profile for today yet.'
+                                : 'Baseline maximum-hold assessment is still required.'),
                     ),
                     const SizedBox(height: 8),
                     Text(
                       hasProfile
                           ? 'Target hold: ${snapshot.participantProfile!.targetHoldSec.toStringAsFixed(2)} s'
-                          : 'Complete baseline assessment and full calibration first.',
+                          : 'Complete the 3 maximum-hold attempts first before calibration or training.',
                     ),
                     const SizedBox(height: 8),
                     Text(
@@ -5505,16 +5718,6 @@ class _UserRegistrationPageState extends State<UserRegistrationPage> {
         await CurrentUserStore.loadCurrentUser();
     if (!mounted) return;
 
-    if (!participantProfile.hasBaselineSetup) {
-      Navigator.of(context).pushReplacement(
-        MaterialPageRoute<void>(
-          builder: (BuildContext context) =>
-              PredeterminedSetupPage(userInfo: userInfo),
-        ),
-      );
-      return;
-    }
-
     Navigator.of(context).pushReplacement(
       MaterialPageRoute<void>(
         builder: (BuildContext context) => MainAppShell(
@@ -5618,7 +5821,9 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
 
   final List<MaximumHoldTrialResult> _trials = [];
   late MaximumHoldThresholdSettings _thresholdSettings;
+  ParticipantProfile? _participantProfile;
 
+  bool _loadingBaselineState = true;
   bool _isTesting = false;
   bool _trialActive = false;
   bool _isMaximumThresholdComplete = false;
@@ -5646,6 +5851,7 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
   void initState() {
     super.initState();
     _thresholdSettings = MaximumHoldThresholdSettings.defaults();
+    unawaited(_loadBaselineState());
     unawaited(
       _haptics.initialize().then((_) {
         if (mounted) setState(() {});
@@ -5665,6 +5871,8 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
     super.dispose();
   }
 
+  bool get _hasActiveAttemptRecording => _isTesting || _trialActive;
+
   double get _signedAngleDeg => _tracker.signedAngleDeg(_invertFusionSign);
 
   double get _averageMaximumThresholdSeconds =>
@@ -5673,6 +5881,175 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
   bool get _hasPendingTrialReview => _pendingTrialNumber != null;
 
   int get _nextTrialNumber => (_trials.length + 1).clamp(1, _requiredTrials);
+
+  Future<void> _loadBaselineState() async {
+    final ParticipantProfile profile =
+        await ParticipantService.createParticipantProfile(
+          widget.userInfo.participantId,
+          widget.userInfo.name,
+        );
+    final List<MaximumHoldTrialResult> storedTrials = profile.maxHoldAttemptsSec
+        .take(_requiredTrials)
+        .map(
+          (double seconds) => MaximumHoldTrialResult(durationSeconds: seconds),
+        )
+        .toList();
+    final bool baselineCompleted = profile.hasBaselineSetup;
+    final double ratioPercent =
+        profile.hasBaselineSetup && profile.baselineMaxHoldMeanSec > 0
+        ? ((profile.targetHoldSec / profile.baselineMaxHoldMeanSec) * 100.0)
+              .clamp(5.0, 100.0)
+              .toDouble()
+        : 70.0;
+
+    if (!mounted) return;
+    setState(() {
+      _participantProfile = profile;
+      _trials
+        ..clear()
+        ..addAll(storedTrials);
+      _amplitudeController.text = profile.preferredHapticAmplitude.toString();
+      _pitchController.text = profile.preferredHapticPitchHz.toStringAsFixed(1);
+      _fusionAxis = profile.preferredFusionAxis;
+      _invertFusionSign = profile.preferredInvertFusionSign;
+      _ratioController.text = ratioPercent.toStringAsFixed(
+        ratioPercent == ratioPercent.roundToDouble() ? 0 : 1,
+      );
+      _targetDurationController.text = baselineCompleted
+          ? profile.targetHoldSec.toStringAsFixed(2)
+          : '';
+      _isMaximumThresholdComplete = baselineCompleted;
+      _isSetupConfirmed = baselineCompleted;
+      _loadingBaselineState = false;
+      if (baselineCompleted) {
+        _statusMessage =
+            'Baseline already completed for this participant. You can continue to daily calibration or reset and reassess.';
+      } else if (storedTrials.isNotEmpty) {
+        _statusMessage =
+            'Resume the baseline assessment. ${storedTrials.length} of $_requiredTrials attempts are already saved.';
+      }
+    });
+  }
+
+  int _safeCurrentAmplitude(int fallback) {
+    final int? parsed = int.tryParse(_amplitudeController.text.trim());
+    if (parsed == null) return fallback;
+    return parsed.clamp(1, 255);
+  }
+
+  double _safeCurrentPitchHz(double fallback) {
+    final double? parsed = double.tryParse(_pitchController.text.trim());
+    if (parsed == null || parsed <= 0 || !parsed.isFinite) return fallback;
+    return parsed;
+  }
+
+  Future<void> _persistBaselineState({
+    required String baselineStatus,
+    List<double>? attempts,
+    double? baselineMeanSec,
+    double? targetHoldSec,
+    DateTime? baselineCompletedAt,
+  }) async {
+    final ParticipantProfile baseProfile =
+        _participantProfile ??
+        await ParticipantService.createParticipantProfile(
+          widget.userInfo.participantId,
+          widget.userInfo.name,
+        );
+    final List<double> storedAttempts =
+        attempts ??
+        _trials
+            .map((MaximumHoldTrialResult trial) => trial.durationSeconds)
+            .toList();
+    final ParticipantProfile updated = baseProfile.copyWith(
+      displayName: widget.userInfo.name,
+      baselineStatus: baselineStatus,
+      maxHoldAttemptsSec: storedAttempts,
+      maxHoldAttemptsCompleted: storedAttempts.length,
+      baselineMaxHoldMeanSec: baselineMeanSec ?? 0.0,
+      targetHoldSec: targetHoldSec ?? 0.0,
+      baselineCompletedAt: baselineCompletedAt,
+      preferredHapticAmplitude: _safeCurrentAmplitude(
+        baseProfile.preferredHapticAmplitude,
+      ),
+      preferredHapticPitchHz: _safeCurrentPitchHz(
+        baseProfile.preferredHapticPitchHz,
+      ),
+      preferredFusionAxis: _fusionAxis,
+      preferredInvertFusionSign: _invertFusionSign,
+    );
+    await ParticipantService.saveParticipantProfile(updated);
+    _participantProfile = updated;
+  }
+
+  Future<void> _discardActiveAttemptForLeave() async {
+    await _stopSensors();
+    await _haptics.stop();
+    _tracker.reset();
+    _holdCandidateStartedAt = null;
+    _holdCandidateGlitches = 0;
+    _holdExitStartedAt = null;
+    _trialStartedAt = null;
+    _trialBandCenterDeg = null;
+    _trialBandToleranceDeg = null;
+    _trialVarianceLimitDeg = null;
+    _trialActive = false;
+    _isTesting = false;
+    _isFinalizingMaximumHoldTrial = false;
+    _currentTrialElapsedSeconds = 0.0;
+    _statusMessage = _trials.isEmpty
+        ? 'Current attempt stopped. Start Trial 1 when you are ready.'
+        : 'Current attempt stopped. Your completed trials are still saved.';
+    await _persistBaselineState(
+      baselineStatus: _trials.isEmpty ? 'in_progress' : 'in_progress',
+    );
+  }
+
+  Future<bool> _handleLeavePage() async {
+    if (_hasActiveAttemptRecording) {
+      final bool? shouldLeave = await showDialog<bool>(
+        context: context,
+        builder: (BuildContext dialogContext) {
+          return AlertDialog(
+            title: const Text('Leave Baseline Assessment?'),
+            content: const Text(
+              'You are currently recording a maximum-hold attempt. Leaving now will stop this attempt. Do you want to leave?',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(false),
+                child: const Text('Stay'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.of(dialogContext).pop(true),
+                child: const Text('Leave'),
+              ),
+            ],
+          );
+        },
+      );
+      if (shouldLeave != true) return false;
+      await _discardActiveAttemptForLeave();
+      return true;
+    }
+
+    final String status = _isMaximumThresholdComplete
+        ? 'completed'
+        : (_trials.isEmpty ? 'not_started' : 'in_progress');
+    await _persistBaselineState(
+      baselineStatus: status,
+      baselineMeanSec: _isMaximumThresholdComplete
+          ? _averageMaximumThresholdSeconds
+          : 0.0,
+      targetHoldSec: _isMaximumThresholdComplete
+          ? (_currentTargetHoldSeconds() ?? 0.0)
+          : 0.0,
+      baselineCompletedAt: _isMaximumThresholdComplete
+          ? (_participantProfile?.baselineCompletedAt ?? DateTime.now())
+          : null,
+    );
+    return true;
+  }
 
   Future<void> _startSensors() async {
     await _stopSensors();
@@ -5864,6 +6241,9 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
       _statusMessage = 'Waiting for Trial $_nextTrialNumber hold entry...';
     });
 
+    await _persistBaselineState(
+      baselineStatus: _trials.isEmpty ? 'in_progress' : 'in_progress',
+    );
     await _startSensors();
   }
 
@@ -5920,14 +6300,25 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
     _isSetupConfirmed = false;
 
     if (_trials.length >= _requiredTrials) {
+      final double averageMaximumThresholdSeconds =
+          _averageMaximumThresholdSeconds;
+      final double targetHoldSeconds = averageMaximumThresholdSeconds * 0.70;
       _isMaximumThresholdComplete = true;
+      _isSetupConfirmed = true;
       _statusMessage =
           'Maximum hold duration ready. 3 confirmed trials saved. Review the computed values, adjust if needed, then confirm Page 3.';
       _ratioController.text = '70';
       _syncTargetDurationFromRatio();
+      await _persistBaselineState(
+        baselineStatus: 'completed',
+        baselineMeanSec: averageMaximumThresholdSeconds,
+        targetHoldSec: targetHoldSeconds,
+        baselineCompletedAt: DateTime.now(),
+      );
     } else {
       _statusMessage =
           'Trial $confirmedTrialNumber confirmed. Start Trial ${confirmedTrialNumber + 1} when you are ready.';
+      await _persistBaselineState(baselineStatus: 'in_progress');
     }
 
     if (mounted) {
@@ -5944,6 +6335,7 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
     _trialReviewController.clear();
     _statusMessage =
         'Trial $trialNumber discarded. Start Trial $trialNumber again when you are ready.';
+    unawaited(_persistBaselineState(baselineStatus: 'in_progress'));
     setState(() {});
   }
 
@@ -5972,6 +6364,14 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
     _targetDurationController.clear();
     _statusMessage =
         'Maximum-hold trials reset. Start Trial 1 when you are ready.';
+
+    await _persistBaselineState(
+      baselineStatus: 'not_started',
+      attempts: const <double>[],
+      baselineMeanSec: 0.0,
+      targetHoldSec: 0.0,
+      baselineCompletedAt: null,
+    );
 
     if (mounted) {
       setState(() {});
@@ -6124,6 +6524,15 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
     setState(() {
       _isSetupConfirmed = true;
     });
+    unawaited(
+      _persistBaselineState(
+        baselineStatus: 'completed',
+        baselineMeanSec: result.averageMaximumHoldSeconds,
+        targetHoldSec: result.targetHoldSeconds,
+        baselineCompletedAt:
+            _participantProfile?.baselineCompletedAt ?? DateTime.now(),
+      ),
+    );
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
         content: Text('Baseline maximum-hold settings confirmed.'),
@@ -6154,8 +6563,15 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
     await ParticipantService.saveParticipantProfile(
       baseProfile.copyWith(
         displayName: widget.userInfo.name,
+        baselineStatus: 'completed',
+        maxHoldAttemptsSec: result.trials
+            .map((MaximumHoldTrialResult trial) => trial.durationSeconds)
+            .toList(),
+        maxHoldAttemptsCompleted: result.trials.length,
         baselineMaxHoldMeanSec: result.averageMaximumHoldSeconds,
         targetHoldSec: result.targetHoldSeconds,
+        baselineCompletedAt:
+            _participantProfile?.baselineCompletedAt ?? DateTime.now(),
         preferredHapticAmplitude: result.hapticAmplitude,
         preferredHapticPitchHz: result.hapticPitchHz,
         preferredFusionAxis: result.fusionAxis,
@@ -6180,11 +6596,26 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
 
   @override
   Widget build(BuildContext context) {
+    if (_loadingBaselineState) {
+      return GuidedPageScaffold(
+        appBarTitle: 'Page 2: Baseline Maximum Hold',
+        stepLabel: 'Step 2 of 6',
+        title: 'Baseline Maximum-Hold Assessment',
+        subtitle: 'Loading this participant’s saved baseline progress...',
+        userInfo: widget.userInfo,
+        children: const [
+          SizedBox(height: 120),
+          Center(child: CircularProgressIndicator()),
+        ],
+      );
+    }
+
     final int activeTrialNumber = (_trials.length + (_trialActive ? 1 : 0) + 1)
         .clamp(1, _requiredTrials);
     final String targetValue = _targetDurationController.text.isEmpty
         ? '--'
         : '${_targetDurationController.text} s';
+    final int completedAttempts = _trials.length;
     final String trialStatusLabel;
     final String trialStatusSubtitle;
 
@@ -6208,228 +6639,104 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
       trialStatusSubtitle = 'Trial $_nextTrialNumber / $_requiredTrials';
     }
 
-    return GuidedPageScaffold(
-      appBarTitle: 'Page 2: Baseline Maximum Hold',
-      stepLabel: 'Step 2 of 6',
-      title: 'Baseline Maximum-Hold Assessment',
-      subtitle:
-          'Run the one-time 3-trial maximum-hold assessment first. The average duration becomes the reusable baseline maximum hold time for future training sessions.',
-      userInfo: widget.userInfo,
-      children: [
-        SectionPanel(
-          title: 'Baseline Detection Setup',
-          subtitle:
-              'This one-time page uses its own hold-detection thresholds because the reusable full calibration profile has not been created yet.',
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Fusion axis: $_fusionAxis • Invert sign: ${_invertFusionSign ? 'Yes' : 'No'}',
-              ),
-              const SizedBox(height: 6),
-              Text(
-                'Entry rule: velocity <= ${_thresholdSettings.holdEntryVelocityThresholdDegS.toStringAsFixed(1)}°/s, variance <= ${_thresholdSettings.candidateVarianceThresholdDeg.toStringAsFixed(2)}°, stable for ${_thresholdSettings.holdStableRequiredMs} ms.',
-              ),
-              const SizedBox(height: 6),
-              Text(
-                'Exit rule: end the trial after ${_thresholdSettings.holdExitRequiredMs} ms outside hold, or sooner if the angle drifts ${_thresholdSettings.directionalExitDeltaDeg.toStringAsFixed(1)}° away from the hold center with clear exit motion.',
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: DropdownButtonFormField<String>(
-                      initialValue: _fusionAxis,
-                      decoration: const InputDecoration(
-                        labelText: 'Fusion axis',
-                      ),
-                      items: const [
-                        DropdownMenuItem(value: 'X', child: Text('X')),
-                        DropdownMenuItem(value: 'Y', child: Text('Y')),
-                        DropdownMenuItem(value: 'Z', child: Text('Z')),
-                      ],
-                      onChanged:
-                          _isTesting ||
-                              _trials.isNotEmpty ||
-                              _hasPendingTrialReview
-                          ? null
-                          : (String? value) {
-                              if (value == null) return;
-                              setState(() => _fusionAxis = value);
-                            },
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('Invert sign'),
-                      value: _invertFusionSign,
-                      onChanged:
-                          _isTesting ||
-                              _trials.isNotEmpty ||
-                              _hasPendingTrialReview
-                          ? null
-                          : (bool value) {
-                              setState(() => _invertFusionSign = value);
-                            },
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              OutlinedButton.icon(
-                onPressed: _isTesting || _hasPendingTrialReview
-                    ? null
-                    : _openMaximumHoldThresholdSettings,
-                icon: const Icon(Icons.tune),
-                label: const Text('Adjust Baseline Thresholds'),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 16),
-        SectionPanel(
-          title: 'Maximum Breath-Hold Test',
-          subtitle:
-              'Each Start Trial begins one trial only. The timer runs only while this baseline detector considers the hold stable enough.',
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                _statusMessage,
-                style: const TextStyle(fontSize: 15, color: Colors.black87),
-              ),
-              const SizedBox(height: 14),
-              Row(
-                children: [
-                  Expanded(
-                    child: MetricTile(
-                      label: 'Live angle',
-                      value: _isTesting || _trialActive
-                          ? '${_signedAngleDeg.toStringAsFixed(1)}°'
-                          : 'Paused',
-                      subtitle: _isTesting || _trialActive
-                          ? 'Velocity ${_tracker.smoothedAngleVelocityDegS.toStringAsFixed(1)}°/s'
-                          : 'Sensors stop between maximum-hold trials',
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: MetricTile(
-                      label: 'Trial status',
-                      value: trialStatusLabel,
-                      subtitle: trialStatusSubtitle,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              if (_trialActive &&
-                  _trialBandCenterDeg != null &&
-                  _trialBandToleranceDeg != null &&
-                  _trialVarianceLimitDeg != null)
-                Text(
-                  'Active hold band: ${(_trialBandCenterDeg! - _trialBandToleranceDeg!).toStringAsFixed(1)}° to ${(_trialBandCenterDeg! + _trialBandToleranceDeg!).toStringAsFixed(1)}° • variance limit ${_trialVarianceLimitDeg!.toStringAsFixed(2)}°',
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: Colors.black.withValues(alpha: 0.62),
-                  ),
-                ),
-              const SizedBox(height: 16),
-              Row(
-                children: [
-                  Expanded(
-                    child: FilledButton(
-                      onPressed: _isTesting || _hasPendingTrialReview
-                          ? null
-                          : _startTest,
-                      child: Text(
-                        _isTesting
-                            ? 'Testing...'
-                            : 'Start Trial $_nextTrialNumber',
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed:
-                          _isTesting ||
-                              (_trials.isEmpty && !_hasPendingTrialReview)
-                          ? null
-                          : _resetTrials,
-                      child: const Text('Reset Trials'),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 16),
-        if (_hasPendingTrialReview) ...[
-          const SizedBox(height: 16),
+    return PopScope<void>(
+      canPop: false,
+      onPopInvokedWithResult: (bool didPop, void _) async {
+        if (didPop) return;
+        final bool shouldLeave = await _handleLeavePage();
+        if (shouldLeave && mounted) {
+          Navigator.of(this.context).pop();
+        }
+      },
+      child: GuidedPageScaffold(
+        appBarTitle: 'Page 2: Baseline Maximum Hold',
+        stepLabel: 'Step 2 of 6',
+        title: 'Baseline Maximum-Hold Assessment',
+        subtitle:
+            'Run the one-time 3-trial maximum-hold assessment first. The average duration becomes the reusable baseline maximum hold time for future training sessions.',
+        userInfo: widget.userInfo,
+        children: [
           SectionPanel(
-            title: 'Review Trial $_pendingTrialNumber',
+            title: 'Baseline Detection Setup',
             subtitle:
-                'Confirm the duration before the next trial unlocks. You can edit the measured value if needed.',
+                'This one-time page uses its own hold-detection thresholds because the reusable full calibration profile has not been created yet.',
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (_pendingMeasuredDurationSeconds != null) ...[
-                  Text(
-                    'Measured automatically: ${formatSeconds(_pendingMeasuredDurationSeconds!)}',
-                    style: const TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                  const SizedBox(height: 12),
-                ],
-                TextField(
-                  controller: _trialReviewController,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
-                  onChanged: (_) => _markSetupUnconfirmed(),
-                  decoration: const InputDecoration(
-                    labelText: 'Confirmed duration (seconds)',
-                  ),
+                Text(
+                  'Fusion axis: $_fusionAxis • Invert sign: ${_invertFusionSign ? 'Yes' : 'No'}',
                 ),
-                const SizedBox(height: 14),
+                const SizedBox(height: 6),
+                Text(
+                  'Entry rule: velocity <= ${_thresholdSettings.holdEntryVelocityThresholdDegS.toStringAsFixed(1)}°/s, variance <= ${_thresholdSettings.candidateVarianceThresholdDeg.toStringAsFixed(2)}°, stable for ${_thresholdSettings.holdStableRequiredMs} ms.',
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Exit rule: end the trial after ${_thresholdSettings.holdExitRequiredMs} ms outside hold, or sooner if the angle drifts ${_thresholdSettings.directionalExitDeltaDeg.toStringAsFixed(1)}° away from the hold center with clear exit motion.',
+                ),
+                const SizedBox(height: 12),
                 Row(
                   children: [
                     Expanded(
-                      child: OutlinedButton(
-                        onPressed: _retakePendingTrial,
-                        child: const Text('Retake Trial'),
+                      child: DropdownButtonFormField<String>(
+                        initialValue: _fusionAxis,
+                        decoration: const InputDecoration(
+                          labelText: 'Fusion axis',
+                        ),
+                        items: const [
+                          DropdownMenuItem(value: 'X', child: Text('X')),
+                          DropdownMenuItem(value: 'Y', child: Text('Y')),
+                          DropdownMenuItem(value: 'Z', child: Text('Z')),
+                        ],
+                        onChanged:
+                            _isTesting ||
+                                _trials.isNotEmpty ||
+                                _hasPendingTrialReview
+                            ? null
+                            : (String? value) {
+                                if (value == null) return;
+                                setState(() => _fusionAxis = value);
+                              },
                       ),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
-                      child: FilledButton(
-                        onPressed: _confirmPendingTrial,
-                        child: const Text('Confirm Trial'),
+                      child: SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('Invert sign'),
+                        value: _invertFusionSign,
+                        onChanged:
+                            _isTesting ||
+                                _trials.isNotEmpty ||
+                                _hasPendingTrialReview
+                            ? null
+                            : (bool value) {
+                                setState(() => _invertFusionSign = value);
+                              },
                       ),
                     ),
                   ],
                 ),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  onPressed: _isTesting || _hasPendingTrialReview
+                      ? null
+                      : _openMaximumHoldThresholdSettings,
+                  icon: const Icon(Icons.tune),
+                  label: const Text('Adjust Baseline Thresholds'),
+                ),
               ],
             ),
           ),
-        ],
-        const SizedBox(height: 16),
-        SectionPanel(
-          title: 'Measured Trial Durations',
-          subtitle:
-              'The average of the 3 confirmed durations becomes the user’s maximum hold duration.',
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              ...List<Widget>.generate(_requiredTrials, (int index) {
-                final String value = index < _trials.length
-                    ? formatSeconds(_trials[index].durationSeconds)
-                    : '--';
-                return Container(
-                  margin: const EdgeInsets.only(bottom: 10),
+          const SizedBox(height: 16),
+          SectionPanel(
+            title: 'Maximum Breath-Hold Test',
+            subtitle:
+                'Each Start Trial begins one trial only. The timer runs only while this baseline detector considers the hold stable enough.',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 14,
                     vertical: 12,
@@ -6439,141 +6746,293 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
                     borderRadius: BorderRadius.circular(16),
                     border: Border.all(color: const Color(0xFFD9E3F0)),
                   ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  child: Text(
+                    _isMaximumThresholdComplete
+                        ? 'Attempt progress: 3 of $_requiredTrials completed'
+                        : 'Attempt progress: $completedAttempts of $_requiredTrials completed',
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  _statusMessage,
+                  style: const TextStyle(fontSize: 15, color: Colors.black87),
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Expanded(
+                      child: MetricTile(
+                        label: 'Live angle',
+                        value: _isTesting || _trialActive
+                            ? '${_signedAngleDeg.toStringAsFixed(1)}°'
+                            : 'Paused',
+                        subtitle: _isTesting || _trialActive
+                            ? 'Velocity ${_tracker.smoothedAngleVelocityDegS.toStringAsFixed(1)}°/s'
+                            : 'Sensors stop between maximum-hold trials',
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: MetricTile(
+                        label: 'Trial status',
+                        value: trialStatusLabel,
+                        subtitle: trialStatusSubtitle,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                if (_trialActive &&
+                    _trialBandCenterDeg != null &&
+                    _trialBandToleranceDeg != null &&
+                    _trialVarianceLimitDeg != null)
+                  Text(
+                    'Active hold band: ${(_trialBandCenterDeg! - _trialBandToleranceDeg!).toStringAsFixed(1)}° to ${(_trialBandCenterDeg! + _trialBandToleranceDeg!).toStringAsFixed(1)}° • variance limit ${_trialVarianceLimitDeg!.toStringAsFixed(2)}°',
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: Colors.black.withValues(alpha: 0.62),
+                    ),
+                  ),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Expanded(
+                      child: FilledButton(
+                        onPressed: _isTesting || _hasPendingTrialReview
+                            ? null
+                            : _startTest,
+                        child: Text(
+                          _isTesting
+                              ? 'Testing...'
+                              : 'Start Trial $_nextTrialNumber',
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed:
+                            _isTesting ||
+                                (_trials.isEmpty && !_hasPendingTrialReview)
+                            ? null
+                            : _resetTrials,
+                        child: const Text('Reset Trials'),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          if (_hasPendingTrialReview) ...[
+            const SizedBox(height: 16),
+            SectionPanel(
+              title: 'Review Trial $_pendingTrialNumber',
+              subtitle:
+                  'Confirm the duration before the next trial unlocks. You can edit the measured value if needed.',
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (_pendingMeasuredDurationSeconds != null) ...[
+                    Text(
+                      'Measured automatically: ${formatSeconds(_pendingMeasuredDurationSeconds!)}',
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                  TextField(
+                    controller: _trialReviewController,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    onChanged: (_) => _markSetupUnconfirmed(),
+                    decoration: const InputDecoration(
+                      labelText: 'Confirmed duration (seconds)',
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
                     children: [
-                      Text('Trial ${index + 1}'),
-                      Text(
-                        value,
-                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      Expanded(
+                        child: OutlinedButton(
+                          onPressed: _retakePendingTrial,
+                          child: const Text('Retake Trial'),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: FilledButton(
+                          onPressed: _confirmPendingTrial,
+                          child: const Text('Confirm Trial'),
+                        ),
                       ),
                     ],
                   ),
-                );
-              }),
-              const SizedBox(height: 6),
-              Row(
-                children: [
-                  Expanded(
-                    child: MetricTile(
-                      label: 'Average maximum duration',
-                      value: _trials.length == _requiredTrials
-                          ? formatSeconds(_averageMaximumThresholdSeconds)
-                          : '--',
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: MetricTile(
-                      label: 'Predetermined target',
-                      value: targetValue,
-                      subtitle: _ratioController.text.isEmpty
-                          ? null
-                          : '${_ratioController.text}% of average maximum',
-                    ),
-                  ),
                 ],
               ),
-            ],
+            ),
+          ],
+          const SizedBox(height: 16),
+          SectionPanel(
+            title: 'Measured Trial Durations',
+            subtitle:
+                'The average of the 3 confirmed durations becomes the user’s maximum hold duration.',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                ...List<Widget>.generate(_requiredTrials, (int index) {
+                  final String value = index < _trials.length
+                      ? formatSeconds(_trials[index].durationSeconds)
+                      : '--';
+                  return Container(
+                    margin: const EdgeInsets.only(bottom: 10),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 12,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF8FAFC),
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: const Color(0xFFD9E3F0)),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text('Trial ${index + 1}'),
+                        Text(
+                          value,
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                      ],
+                    ),
+                  );
+                }),
+                const SizedBox(height: 6),
+                Row(
+                  children: [
+                    Expanded(
+                      child: MetricTile(
+                        label: 'Average maximum duration',
+                        value: _trials.length == _requiredTrials
+                            ? formatSeconds(_averageMaximumThresholdSeconds)
+                            : '--',
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: MetricTile(
+                        label: 'Predetermined target',
+                        value: targetValue,
+                        subtitle: _ratioController.text.isEmpty
+                            ? null
+                            : '${_ratioController.text}% of average maximum',
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
-        ),
-        const SizedBox(height: 16),
-        SectionPanel(
-          title: 'Review Computed Target and Haptic Settings',
-          subtitle:
-              'The target defaults to 70% of the averaged maximum hold duration. You can manually adjust these reusable practice settings before moving into full calibration.',
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              TextField(
-                controller: _ratioController,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
+          const SizedBox(height: 16),
+          SectionPanel(
+            title: 'Review Computed Target and Haptic Settings',
+            subtitle:
+                'The target defaults to 70% of the averaged maximum hold duration. You can manually adjust these reusable practice settings before moving into full calibration.',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TextField(
+                  controller: _ratioController,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  onChanged: (_) {
+                    if (_isSyncingRatio) return;
+                    _syncTargetDurationFromRatio();
+                    _markSetupUnconfirmed();
+                    setState(() {});
+                  },
+                  decoration: const InputDecoration(
+                    labelText: 'Target percentage (%)',
+                    helperText:
+                        'Default is 70% of the averaged baseline maximum hold duration',
+                  ),
                 ),
-                onChanged: (_) {
-                  if (_isSyncingRatio) return;
-                  _syncTargetDurationFromRatio();
-                  _markSetupUnconfirmed();
-                  setState(() {});
-                },
-                decoration: const InputDecoration(
-                  labelText: 'Target percentage (%)',
-                  helperText:
-                      'Default is 70% of the averaged baseline maximum hold duration',
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _targetDurationController,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  onChanged: (_) {
+                    if (_isSyncingTarget) return;
+                    _syncRatioFromTargetDuration();
+                    _markSetupUnconfirmed();
+                    setState(() {});
+                  },
+                  decoration: const InputDecoration(
+                    labelText: 'Final target duration (seconds)',
+                  ),
                 ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _targetDurationController,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _amplitudeController,
+                  keyboardType: TextInputType.number,
+                  onChanged: (_) => _markSetupUnconfirmed(),
+                  decoration: const InputDecoration(
+                    labelText: 'Haptic amplitude (1-255)',
+                  ),
                 ),
-                onChanged: (_) {
-                  if (_isSyncingTarget) return;
-                  _syncRatioFromTargetDuration();
-                  _markSetupUnconfirmed();
-                  setState(() {});
-                },
-                decoration: const InputDecoration(
-                  labelText: 'Final target duration (seconds)',
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _pitchController,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  onChanged: (_) => _markSetupUnconfirmed(),
+                  decoration: const InputDecoration(
+                    labelText: 'Haptic and tone pitch (Hz)',
+                  ),
                 ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _amplitudeController,
-                keyboardType: TextInputType.number,
-                onChanged: (_) => _markSetupUnconfirmed(),
-                decoration: const InputDecoration(
-                  labelText: 'Haptic amplitude (1-255)',
+                const SizedBox(height: 8),
+                OutlinedButton(
+                  onPressed: _previewHaptics,
+                  child: const Text('Preview Haptics'),
                 ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _pitchController,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
+                const SizedBox(height: 14),
+                FilledButton(
+                  onPressed:
+                      _isMaximumThresholdComplete &&
+                          _trials.length == _requiredTrials &&
+                          !_isFinalizingMaximumHoldTrial &&
+                          !_hasPendingTrialReview
+                      ? _confirmPage3Results
+                      : null,
+                  child: Text(
+                    _isSetupConfirmed
+                        ? 'Baseline Results Confirmed'
+                        : 'Confirm Baseline Results',
+                  ),
                 ),
-                onChanged: (_) => _markSetupUnconfirmed(),
-                decoration: const InputDecoration(
-                  labelText: 'Haptic and tone pitch (Hz)',
-                ),
-              ),
-              const SizedBox(height: 8),
-              OutlinedButton(
-                onPressed: _previewHaptics,
-                child: const Text('Preview Haptics'),
-              ),
-              const SizedBox(height: 14),
-              FilledButton(
-                onPressed:
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          FilledButton(
+            onPressed:
+                _isSetupConfirmed &&
                     _isMaximumThresholdComplete &&
-                        _trials.length == _requiredTrials &&
-                        !_isFinalizingMaximumHoldTrial &&
-                        !_hasPendingTrialReview
-                    ? _confirmPage3Results
-                    : null,
-                child: Text(
-                  _isSetupConfirmed
-                      ? 'Baseline Results Confirmed'
-                      : 'Confirm Baseline Results',
-                ),
-              ),
-            ],
+                    _trials.length == _requiredTrials &&
+                    !_isFinalizingMaximumHoldTrial &&
+                    !_hasPendingTrialReview
+                ? _goToFullCalibrationPage
+                : null,
+            child: const Text('Go to Page 3: Full Calibration'),
           ),
-        ),
-        const SizedBox(height: 16),
-        FilledButton(
-          onPressed:
-              _isSetupConfirmed &&
-                  _isMaximumThresholdComplete &&
-                  _trials.length == _requiredTrials &&
-                  !_isFinalizingMaximumHoldTrial &&
-                  !_hasPendingTrialReview
-              ? _goToFullCalibrationPage
-              : null,
-          child: const Text('Go to Page 3: Full Calibration'),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
@@ -7378,10 +7837,10 @@ class _CalibrationTimingPageState extends State<CalibrationTimingPage> {
           _calibrationResult!,
         ),
         calibrationResult: _calibrationResult!,
-        title: 'Page 3 Full Calibration Threshold Review',
+        title: 'Review Hold Settings',
         subtitle:
-            'Review the automatically estimated hold-triggering settings before moving to Page 3. The top controls most strongly affect hold dropout and vibration stability.',
-        applyLabel: 'Apply Benchmark Thresholds',
+            'Review the personalized hold settings before moving forward. Most users only need the three simple controls.',
+        applyLabel: 'Use These Hold Settings',
       ),
     );
 
@@ -7796,9 +8255,10 @@ class _SessionAlignmentPageState extends State<SessionAlignmentPage> {
       _tracker.signedAngleDeg(widget.calibrationProfile.invertFusionSign);
 
   Future<void> _prepareTrainingIndex() async {
-    final DayTrainingRecord dayRecord = await DayTrainingService.getOrCreateTodayRecord(
-      widget.userInfo.participantId,
-    );
+    final DayTrainingRecord dayRecord =
+        await DayTrainingService.getOrCreateTodayRecord(
+          widget.userInfo.participantId,
+        );
     final int trainingIndex = await DayTrainingService.getNextTrainingIndex(
       widget.userInfo.participantId,
       dayRecord.studyDayIndex,
@@ -8464,10 +8924,10 @@ class _FinalConfirmationPageState extends State<FinalConfirmationPage> {
           _calibrationResult,
         ),
         calibrationResult: _calibrationResult,
-        title: 'Final Benchmark Adjustment',
+        title: 'Final Hold Settings',
         subtitle:
-            'Make any last benchmark-threshold adjustments here before formal recording.',
-        applyLabel: 'Apply Final Benchmark',
+            'Make any last hold-setting adjustments here before formal recording.',
+        applyLabel: 'Apply Final Hold Settings',
       ),
     );
 
@@ -8667,7 +9127,7 @@ class _FinalConfirmationPageState extends State<FinalConfirmationPage> {
               OutlinedButton.icon(
                 onPressed: _openBenchmarkThresholdReview,
                 icon: const Icon(Icons.tune),
-                label: const Text('Adjust Benchmark Thresholds'),
+                label: const Text('Adjust Hold Settings'),
               ),
             ],
           ),
@@ -8797,9 +9257,9 @@ class RecorderSensitivitySheet extends StatefulWidget {
     super.key,
     required this.initialSettings,
     required this.calibrationResult,
-    this.title = 'Recorder Hold Sensitivity',
+    this.title = 'Adjust Hold Settings',
     this.subtitle =
-        'Adjust how strict the hold detector should be while deciding whether you are still inside the hold phase.',
+        'Use the simple controls below to decide how tightly the app should detect your breath hold. Advanced settings are optional.',
     this.applyLabel = 'Apply',
   });
 
@@ -8809,6 +9269,7 @@ class RecorderSensitivitySheet extends StatefulWidget {
 }
 
 class _RecorderSensitivitySheetState extends State<RecorderSensitivitySheet> {
+  late final RecorderSensitivitySettings _calibrationDefaults;
   late final TextEditingController _minController;
   late final TextEditingController _maxController;
   late final TextEditingController _entryPaddingController;
@@ -8820,45 +9281,32 @@ class _RecorderSensitivitySheetState extends State<RecorderSensitivitySheet> {
   late final TextEditingController _holdStableController;
   late final TextEditingController _reentryStableController;
   late final TextEditingController _dropoutGraceController;
+  late SimpleHoldLevel _holdRangeLevel;
+  late SimpleHoldLevel _motionSensitivityLevel;
+  late AlertDelayLevel _alertDelayLevel;
+  HoldSensitivityPreset? _selectedPreset;
+  bool _advancedExpanded = false;
   String? _errorText;
 
   @override
   void initState() {
     super.initState();
-    final RecorderSensitivitySettings baseline = widget.initialSettings;
-    _minController = TextEditingController(
-      text: baseline.holdMinAngleDeg.toStringAsFixed(2),
+    _calibrationDefaults = RecorderSensitivitySettings.fromCalibration(
+      widget.calibrationResult,
     );
-    _maxController = TextEditingController(
-      text: baseline.holdMaxAngleDeg.toStringAsFixed(2),
-    );
-    _entryPaddingController = TextEditingController(
-      text: baseline.holdEntryPaddingDeg.toStringAsFixed(2),
-    );
-    _exitPaddingController = TextEditingController(
-      text: baseline.holdExitPaddingDeg.toStringAsFixed(2),
-    );
-    _varianceController = TextEditingController(
-      text: baseline.holdVarianceThresholdDeg.toStringAsFixed(2),
-    );
-    _exitVarianceController = TextEditingController(
-      text: baseline.holdExitVarianceMultiplier.toStringAsFixed(2),
-    );
-    _entryVelocityController = TextEditingController(
-      text: baseline.holdEntryVelocityThresholdDegS.toStringAsFixed(1),
-    );
-    _reentryVelocityController = TextEditingController(
-      text: baseline.holdReentryVelocityThresholdDegS.toStringAsFixed(1),
-    );
-    _holdStableController = TextEditingController(
-      text: baseline.holdStableRequiredMs.toString(),
-    );
-    _reentryStableController = TextEditingController(
-      text: baseline.holdReentryStableRequiredMs.toString(),
-    );
-    _dropoutGraceController = TextEditingController(
-      text: baseline.dropoutGraceMs.toString(),
-    );
+    _minController = TextEditingController();
+    _maxController = TextEditingController();
+    _entryPaddingController = TextEditingController();
+    _exitPaddingController = TextEditingController();
+    _varianceController = TextEditingController();
+    _exitVarianceController = TextEditingController();
+    _entryVelocityController = TextEditingController();
+    _reentryVelocityController = TextEditingController();
+    _holdStableController = TextEditingController();
+    _reentryStableController = TextEditingController();
+    _dropoutGraceController = TextEditingController();
+    _syncControllersFromSettings(widget.initialSettings);
+    _syncSimpleSelections(widget.initialSettings);
   }
 
   @override
@@ -8901,30 +9349,142 @@ class _RecorderSensitivitySheetState extends State<RecorderSensitivitySheet> {
     return parsed;
   }
 
-  void _resetToCalibrationDefaults() {
-    final RecorderSensitivitySettings defaults =
-        RecorderSensitivitySettings.fromCalibration(widget.calibrationResult);
-    _minController.text = defaults.holdMinAngleDeg.toStringAsFixed(2);
-    _maxController.text = defaults.holdMaxAngleDeg.toStringAsFixed(2);
-    _entryPaddingController.text = defaults.holdEntryPaddingDeg.toStringAsFixed(
+  void _syncControllersFromSettings(RecorderSensitivitySettings settings) {
+    _minController.text = settings.holdMinAngleDeg.toStringAsFixed(2);
+    _maxController.text = settings.holdMaxAngleDeg.toStringAsFixed(2);
+    _entryPaddingController.text = settings.holdEntryPaddingDeg.toStringAsFixed(
       2,
     );
-    _exitPaddingController.text = defaults.holdExitPaddingDeg.toStringAsFixed(
+    _exitPaddingController.text = settings.holdExitPaddingDeg.toStringAsFixed(
       2,
     );
-    _varianceController.text = defaults.holdVarianceThresholdDeg
+    _varianceController.text = settings.holdVarianceThresholdDeg
         .toStringAsFixed(2);
-    _exitVarianceController.text = defaults.holdExitVarianceMultiplier
+    _exitVarianceController.text = settings.holdExitVarianceMultiplier
         .toStringAsFixed(2);
-    _entryVelocityController.text = defaults.holdEntryVelocityThresholdDegS
+    _entryVelocityController.text = settings.holdEntryVelocityThresholdDegS
         .toStringAsFixed(1);
-    _reentryVelocityController.text = defaults.holdReentryVelocityThresholdDegS
+    _reentryVelocityController.text = settings.holdReentryVelocityThresholdDegS
         .toStringAsFixed(1);
-    _holdStableController.text = defaults.holdStableRequiredMs.toString();
-    _reentryStableController.text = defaults.holdReentryStableRequiredMs
+    _holdStableController.text = settings.holdStableRequiredMs.toString();
+    _reentryStableController.text = settings.holdReentryStableRequiredMs
         .toString();
-    _dropoutGraceController.text = defaults.dropoutGraceMs.toString();
-    setState(() => _errorText = null);
+    _dropoutGraceController.text = settings.dropoutGraceMs.toString();
+  }
+
+  SimpleHoldLevel _nearestHoldLevel(
+    double value,
+    double Function(SimpleHoldLevel level) selector,
+  ) {
+    SimpleHoldLevel best = SimpleHoldLevel.balanced;
+    double smallestDelta = double.infinity;
+    for (final SimpleHoldLevel level in SimpleHoldLevel.values) {
+      final double delta = (selector(level) - value).abs();
+      if (delta < smallestDelta) {
+        smallestDelta = delta;
+        best = level;
+      }
+    }
+    return best;
+  }
+
+  AlertDelayLevel _nearestAlertDelayLevel(int value) {
+    AlertDelayLevel best = AlertDelayLevel.normal;
+    int smallestDelta = 1 << 30;
+    for (final AlertDelayLevel level in AlertDelayLevel.values) {
+      final int delta = (level.dropoutGraceMs - value).abs();
+      if (delta < smallestDelta) {
+        smallestDelta = delta;
+        best = level;
+      }
+    }
+    return best;
+  }
+
+  HoldSensitivityPreset? _matchingPreset({
+    required SimpleHoldLevel holdRange,
+    required SimpleHoldLevel motionSensitivity,
+    required AlertDelayLevel alertDelay,
+  }) {
+    for (final HoldSensitivityPreset preset in HoldSensitivityPreset.values) {
+      if (preset.holdRange == holdRange &&
+          preset.motionSensitivity == motionSensitivity &&
+          preset.alertDelay == alertDelay) {
+        return preset;
+      }
+    }
+    return null;
+  }
+
+  void _syncSimpleSelections(RecorderSensitivitySettings settings) {
+    final double calibratedHalfWidth =
+        _calibrationDefaults.holdBandHalfWidthDeg;
+    final double currentHalfWidth = settings.holdBandHalfWidthDeg;
+    final double rangeRatio = calibratedHalfWidth <= 0
+        ? 1.0
+        : currentHalfWidth / calibratedHalfWidth;
+    final double calibratedVariance =
+        _calibrationDefaults.holdVarianceThresholdDeg;
+    final double varianceRatio = calibratedVariance <= 0
+        ? 1.0
+        : sqrt(settings.holdVarianceThresholdDeg / calibratedVariance);
+
+    _holdRangeLevel = _nearestHoldLevel(
+      rangeRatio,
+      (SimpleHoldLevel level) => level.rangeMultiplier,
+    );
+    _motionSensitivityLevel = _nearestHoldLevel(
+      varianceRatio,
+      (SimpleHoldLevel level) => level.stabilityMultiplier,
+    );
+    _alertDelayLevel = _nearestAlertDelayLevel(settings.dropoutGraceMs);
+    _selectedPreset = _matchingPreset(
+      holdRange: _holdRangeLevel,
+      motionSensitivity: _motionSensitivityLevel,
+      alertDelay: _alertDelayLevel,
+    );
+  }
+
+  void _applySimpleControls({
+    required SimpleHoldLevel holdRange,
+    required SimpleHoldLevel motionSensitivity,
+    required AlertDelayLevel alertDelay,
+  }) {
+    final double calibratedCenter = _calibrationDefaults.holdCenterDeg;
+    final double effectiveHalfWidth =
+        _calibrationDefaults.holdBandHalfWidthDeg * holdRange.rangeMultiplier;
+    final double effectiveVarianceThreshold =
+        _calibrationDefaults.holdVarianceThresholdDeg *
+        motionSensitivity.stabilityMultiplier *
+        motionSensitivity.stabilityMultiplier;
+
+    _minController.text = (calibratedCenter - effectiveHalfWidth)
+        .toStringAsFixed(2);
+    _maxController.text = (calibratedCenter + effectiveHalfWidth)
+        .toStringAsFixed(2);
+    _varianceController.text = effectiveVarianceThreshold.toStringAsFixed(2);
+    _dropoutGraceController.text = alertDelay.dropoutGraceMs.toString();
+
+    setState(() {
+      _holdRangeLevel = holdRange;
+      _motionSensitivityLevel = motionSensitivity;
+      _alertDelayLevel = alertDelay;
+      _selectedPreset = _matchingPreset(
+        holdRange: holdRange,
+        motionSensitivity: motionSensitivity,
+        alertDelay: alertDelay,
+      );
+      _errorText = null;
+    });
+  }
+
+  void _resetToCalibrationDefaults() {
+    _syncControllersFromSettings(_calibrationDefaults);
+    setState(() {
+      _syncSimpleSelections(_calibrationDefaults);
+      _advancedExpanded = false;
+      _errorText = null;
+    });
   }
 
   void _apply() {
@@ -8990,6 +9550,57 @@ class _RecorderSensitivitySheetState extends State<RecorderSensitivitySheet> {
     }
   }
 
+  Widget _buildChoiceChips<T>({
+    required List<T> options,
+    required T selected,
+    required String Function(T value) labelFor,
+    required ValueChanged<T> onSelected,
+  }) {
+    return Wrap(
+      spacing: 10,
+      runSpacing: 10,
+      children: options.map((T option) {
+        return ChoiceChip(
+          label: Text(labelFor(option)),
+          selected: selected == option,
+          onSelected: (_) => onSelected(option),
+        );
+      }).toList(),
+    );
+  }
+
+  Widget _buildPrimaryControl({
+    required String title,
+    required String description,
+    required Widget selector,
+  }) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF8FAFC),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: const Color(0xFFD9E3F0)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            title,
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            description,
+            style: const TextStyle(color: Colors.black54, height: 1.35),
+          ),
+          const SizedBox(height: 14),
+          selector,
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return AnimatedPadding(
@@ -9028,6 +9639,169 @@ class _RecorderSensitivitySheetState extends State<RecorderSensitivitySheet> {
               style: const TextStyle(color: Colors.black54),
             ),
             const SizedBox(height: 18),
+            _buildPrimaryControl(
+              title: 'Preset',
+              description:
+                  'Choose a ready-made starting point. You can still fine-tune the three main controls below.',
+              selector: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 10,
+                    children: HoldSensitivityPreset.values.map((preset) {
+                      return ChoiceChip(
+                        label: Text(preset.label),
+                        selected: _selectedPreset == preset,
+                        onSelected: (_) => _applySimpleControls(
+                          holdRange: preset.holdRange,
+                          motionSensitivity: preset.motionSensitivity,
+                          alertDelay: preset.alertDelay,
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    _selectedPreset == null
+                        ? 'Current setup: custom mix'
+                        : 'Current setup: ${_selectedPreset!.label}',
+                    style: const TextStyle(
+                      color: Colors.black54,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+            _buildPrimaryControl(
+              title: 'Hold Range',
+              description:
+                  'Controls how closely you need to stay near your target breath-hold position.',
+              selector: _buildChoiceChips<SimpleHoldLevel>(
+                options: SimpleHoldLevel.values,
+                selected: _holdRangeLevel,
+                labelFor: (SimpleHoldLevel level) => level.label,
+                onSelected: (SimpleHoldLevel level) => _applySimpleControls(
+                  holdRange: level,
+                  motionSensitivity: _motionSensitivityLevel,
+                  alertDelay: _alertDelayLevel,
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            _buildPrimaryControl(
+              title: 'Motion Sensitivity',
+              description:
+                  'Controls how much movement is allowed during the hold.',
+              selector: _buildChoiceChips<SimpleHoldLevel>(
+                options: SimpleHoldLevel.values,
+                selected: _motionSensitivityLevel,
+                labelFor: (SimpleHoldLevel level) => level.label,
+                onSelected: (SimpleHoldLevel level) => _applySimpleControls(
+                  holdRange: _holdRangeLevel,
+                  motionSensitivity: level,
+                  alertDelay: _alertDelayLevel,
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            _buildPrimaryControl(
+              title: 'Alert Delay',
+              description:
+                  'Controls how quickly the app warns you after you move out of range.',
+              selector: _buildChoiceChips<AlertDelayLevel>(
+                options: AlertDelayLevel.values,
+                selected: _alertDelayLevel,
+                labelFor: (AlertDelayLevel level) => level.label,
+                onSelected: (AlertDelayLevel level) => _applySimpleControls(
+                  holdRange: _holdRangeLevel,
+                  motionSensitivity: _motionSensitivityLevel,
+                  alertDelay: level,
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Container(
+              decoration: BoxDecoration(
+                color: const Color(0xFFF8FAFC),
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: const Color(0xFFD9E3F0)),
+              ),
+              child: Theme(
+                data: Theme.of(
+                  context,
+                ).copyWith(dividerColor: Colors.transparent),
+                child: ExpansionTile(
+                  initiallyExpanded: _advancedExpanded,
+                  onExpansionChanged: (bool expanded) {
+                    setState(() => _advancedExpanded = expanded);
+                  },
+                  title: const Text(
+                    'Advanced Settings',
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  subtitle: const Text(
+                    'Optional technical controls for research or troubleshooting.',
+                  ),
+                  childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                  children: [
+                    _SheetNumberField(
+                      controller: _minController,
+                      label: 'Hold minimum angle (deg)',
+                      signed: true,
+                    ),
+                    _SheetNumberField(
+                      controller: _maxController,
+                      label: 'Hold maximum angle (deg)',
+                      signed: true,
+                    ),
+                    _SheetNumberField(
+                      controller: _entryPaddingController,
+                      label: 'Hold entry padding (deg)',
+                      helper: 'Extra range allowed when entering hold.',
+                    ),
+                    _SheetNumberField(
+                      controller: _exitPaddingController,
+                      label: 'Hold exit padding (deg)',
+                      helper:
+                          'Extra range allowed before hold is considered lost.',
+                    ),
+                    _SheetNumberField(
+                      controller: _varianceController,
+                      label: 'Hold variance threshold (deg)',
+                      helper: 'Raw variance threshold used by motion checks.',
+                    ),
+                    _SheetNumberField(
+                      controller: _exitVarianceController,
+                      label: 'Hold exit variance multiplier',
+                    ),
+                    _SheetNumberField(
+                      controller: _entryVelocityController,
+                      label: 'Hold entry velocity (deg/s)',
+                    ),
+                    _SheetNumberField(
+                      controller: _reentryVelocityController,
+                      label: 'Hold re-entry velocity (deg/s)',
+                    ),
+                    _SheetNumberField(
+                      controller: _holdStableController,
+                      label: 'Hold confirm time (ms)',
+                    ),
+                    _SheetNumberField(
+                      controller: _reentryStableController,
+                      label: 'Hold re-entry confirm time (ms)',
+                    ),
+                    _SheetNumberField(
+                      controller: _dropoutGraceController,
+                      label: 'Hold dropout grace time (ms)',
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
             Container(
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
@@ -9035,66 +9809,26 @@ class _RecorderSensitivitySheetState extends State<RecorderSensitivitySheet> {
                 borderRadius: BorderRadius.circular(18),
                 border: Border.all(color: const Color(0xFFD9E3F0)),
               ),
-              child: const Text(
-                'Review these dropout-sensitive controls first: dropout grace time, exit padding, and variance threshold.',
-                style: TextStyle(fontWeight: FontWeight.w600),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Current applied values',
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Hold window: ${_minController.text}° to ${_maxController.text}°',
+                  ),
+                  Text(
+                    'Motion allowance: variance up to ${_varianceController.text}°',
+                  ),
+                  Text('Alert starts after ${_dropoutGraceController.text} ms'),
+                ],
               ),
             ),
-            const SizedBox(height: 16),
-            _SheetNumberField(
-              controller: _dropoutGraceController,
-              label: 'Dropout grace time (ms)',
-              helper: 'Short grace window for small micromovements.',
-            ),
-            _SheetNumberField(
-              controller: _exitPaddingController,
-              label: 'Dropout / micromovement buffer (deg)',
-              helper: 'Extra range allowed before hold is considered lost.',
-            ),
-            _SheetNumberField(
-              controller: _varianceController,
-              label: 'Variance threshold (deg)',
-              helper: 'How much angle fluctuation is allowed during hold.',
-            ),
-            _SheetNumberField(
-              controller: _exitVarianceController,
-              label: 'Dropout variance multiplier',
-              helper: 'Multiplier for the looser dropout check.',
-            ),
-            _SheetNumberField(
-              controller: _minController,
-              label: 'Hold minimum angle (deg)',
-              signed: true,
-            ),
-            _SheetNumberField(
-              controller: _maxController,
-              label: 'Hold maximum angle (deg)',
-              signed: true,
-            ),
-            _SheetNumberField(
-              controller: _entryPaddingController,
-              label: 'Entry padding (deg)',
-              helper: 'Extra range allowed when entering hold.',
-            ),
-            _SheetNumberField(
-              controller: _entryVelocityController,
-              label: 'Entry velocity threshold (deg/s)',
-            ),
-            _SheetNumberField(
-              controller: _reentryVelocityController,
-              label: 'Re-entry velocity threshold (deg/s)',
-            ),
-            _SheetNumberField(
-              controller: _holdStableController,
-              label: 'Hold confirm time (ms)',
-              helper: 'How long the signal must stay valid before hold starts.',
-            ),
-            _SheetNumberField(
-              controller: _reentryStableController,
-              label: 'Re-entry confirm time (ms)',
-            ),
             if (_errorText != null) ...[
-              const SizedBox(height: 4),
+              const SizedBox(height: 12),
               Text(
                 _errorText!,
                 style: const TextStyle(
@@ -9109,7 +9843,7 @@ class _RecorderSensitivitySheetState extends State<RecorderSensitivitySheet> {
                 Expanded(
                   child: OutlinedButton(
                     onPressed: _resetToCalibrationDefaults,
-                    child: const Text('Reset to Calibration'),
+                    child: const Text('Reset to Calibrated Defaults'),
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -9973,11 +10707,10 @@ class _RecorderPageState extends State<RecorderPage> {
     ).showSnackBar(SnackBar(content: Text('CSV saved to $savedPath')));
     Navigator.of(context).pushReplacement(
       MaterialPageRoute<void>(
-        builder: (BuildContext context) =>
-            SessionSummaryScreen(
-              userInfo: widget.userInfo,
-              summary: storedSummary,
-            ),
+        builder: (BuildContext context) => SessionSummaryScreen(
+          userInfo: widget.userInfo,
+          summary: storedSummary,
+        ),
       ),
     );
   }
@@ -10035,7 +10768,7 @@ class _RecorderPageState extends State<RecorderPage> {
         actions: [
           IconButton(
             onPressed: _openSensitivitySettings,
-            tooltip: 'Sensitivity',
+            tooltip: 'Hold settings',
             icon: const Icon(Icons.tune),
           ),
           Padding(
