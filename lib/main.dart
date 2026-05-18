@@ -171,6 +171,98 @@ class PersistedUserSession {
   }
 }
 
+class ParticipantProfile {
+  final String participantId;
+  final String displayName;
+  final DateTime createdAt;
+  final DateTime studyStartDate;
+  final double baselineMaxHoldMeanSec;
+  final double targetHoldSec;
+  final int preferredHapticAmplitude;
+  final double preferredHapticPitchHz;
+  final String preferredFusionAxis;
+  final bool preferredInvertFusionSign;
+
+  const ParticipantProfile({
+    required this.participantId,
+    required this.displayName,
+    required this.createdAt,
+    required this.studyStartDate,
+    required this.baselineMaxHoldMeanSec,
+    required this.targetHoldSec,
+    required this.preferredHapticAmplitude,
+    required this.preferredHapticPitchHz,
+    required this.preferredFusionAxis,
+    required this.preferredInvertFusionSign,
+  });
+
+  bool get hasBaselineSetup =>
+      baselineMaxHoldMeanSec > 0 && targetHoldSec > 0;
+
+  ParticipantProfile copyWith({
+    String? displayName,
+    DateTime? createdAt,
+    DateTime? studyStartDate,
+    double? baselineMaxHoldMeanSec,
+    double? targetHoldSec,
+    int? preferredHapticAmplitude,
+    double? preferredHapticPitchHz,
+    String? preferredFusionAxis,
+    bool? preferredInvertFusionSign,
+  }) {
+    return ParticipantProfile(
+      participantId: participantId,
+      displayName: displayName ?? this.displayName,
+      createdAt: createdAt ?? this.createdAt,
+      studyStartDate: studyStartDate ?? this.studyStartDate,
+      baselineMaxHoldMeanSec:
+          baselineMaxHoldMeanSec ?? this.baselineMaxHoldMeanSec,
+      targetHoldSec: targetHoldSec ?? this.targetHoldSec,
+      preferredHapticAmplitude:
+          preferredHapticAmplitude ?? this.preferredHapticAmplitude,
+      preferredHapticPitchHz:
+          preferredHapticPitchHz ?? this.preferredHapticPitchHz,
+      preferredFusionAxis: preferredFusionAxis ?? this.preferredFusionAxis,
+      preferredInvertFusionSign:
+          preferredInvertFusionSign ?? this.preferredInvertFusionSign,
+    );
+  }
+
+  Map<String, Object> toJson() {
+    return <String, Object>{
+      'participantId': participantId,
+      'displayName': displayName,
+      'createdAt': createdAt.toIso8601String(),
+      'studyStartDate': studyStartDate.toIso8601String(),
+      'baselineMaxHoldMeanSec': baselineMaxHoldMeanSec,
+      'targetHoldSec': targetHoldSec,
+      'preferredHapticAmplitude': preferredHapticAmplitude,
+      'preferredHapticPitchHz': preferredHapticPitchHz,
+      'preferredFusionAxis': preferredFusionAxis,
+      'preferredInvertFusionSign': preferredInvertFusionSign,
+    };
+  }
+
+  factory ParticipantProfile.fromJson(Map<String, dynamic> json) {
+    return ParticipantProfile(
+      participantId: json['participantId'] as String,
+      displayName: json['displayName'] as String,
+      createdAt: DateTime.parse(json['createdAt'] as String),
+      studyStartDate: DateTime.parse(json['studyStartDate'] as String),
+      baselineMaxHoldMeanSec:
+          (json['baselineMaxHoldMeanSec'] as num?)?.toDouble() ?? 0.0,
+      targetHoldSec: (json['targetHoldSec'] as num?)?.toDouble() ?? 0.0,
+      preferredHapticAmplitude:
+          json['preferredHapticAmplitude'] as int? ?? 180,
+      preferredHapticPitchHz:
+          (json['preferredHapticPitchHz'] as num?)?.toDouble() ?? 6.0,
+      preferredFusionAxis: json['preferredFusionAxis'] as String? ?? 'X',
+      preferredInvertFusionSign:
+          json['preferredInvertFusionSign'] as bool? ?? false,
+    );
+  }
+}
+
 class MaximumHoldTrialResult {
   final double durationSeconds;
 
@@ -179,8 +271,10 @@ class MaximumHoldTrialResult {
 
 class TrainingSessionSummary {
   final String userId;
+  final String displayName;
   final String sessionId;
   final String day;
+  final int studyDayIndex;
   final int trainingIndex;
   final DateTime completedAt;
   final double bestHoldDurationSec;
@@ -200,13 +294,16 @@ class TrainingSessionSummary {
   final double? sessionHoldMin;
   final double? sessionHoldMax;
   final String csvPath;
+  final String summaryJsonPath;
   final double targetHoldSec;
   final double baselineMaximumHoldSec;
 
   const TrainingSessionSummary({
     required this.userId,
+    required this.displayName,
     required this.sessionId,
     required this.day,
+    required this.studyDayIndex,
     required this.trainingIndex,
     required this.completedAt,
     required this.bestHoldDurationSec,
@@ -226,6 +323,7 @@ class TrainingSessionSummary {
     required this.sessionHoldMin,
     required this.sessionHoldMax,
     required this.csvPath,
+    required this.summaryJsonPath,
     required this.targetHoldSec,
     required this.baselineMaximumHoldSec,
   });
@@ -235,8 +333,10 @@ class TrainingSessionSummary {
   Map<String, Object?> toJson() {
     return <String, Object?>{
       'userId': userId,
+      'displayName': displayName,
       'sessionId': sessionId,
       'day': day,
+      'studyDayIndex': studyDayIndex,
       'trainingIndex': trainingIndex,
       'completedAt': completedAt.toIso8601String(),
       'bestHoldDurationSec': bestHoldDurationSec,
@@ -256,6 +356,7 @@ class TrainingSessionSummary {
       'sessionHoldMin': sessionHoldMin,
       'sessionHoldMax': sessionHoldMax,
       'csvPath': csvPath,
+      'summaryJsonPath': summaryJsonPath,
       'targetHoldSec': targetHoldSec,
       'baselineMaximumHoldSec': baselineMaximumHoldSec,
     };
@@ -264,8 +365,13 @@ class TrainingSessionSummary {
   factory TrainingSessionSummary.fromJson(Map<String, dynamic> json) {
     return TrainingSessionSummary(
       userId: json['userId'] as String,
+      displayName:
+          json['displayName'] as String? ??
+          json['userName'] as String? ??
+          json['userId'] as String,
       sessionId: json['sessionId'] as String,
       day: json['day'] as String,
+      studyDayIndex: json['studyDayIndex'] as int? ?? 1,
       trainingIndex: json['trainingIndex'] as int,
       completedAt: DateTime.parse(json['completedAt'] as String),
       bestHoldDurationSec: (json['bestHoldDurationSec'] as num).toDouble(),
@@ -289,6 +395,7 @@ class TrainingSessionSummary {
       sessionHoldMin: (json['sessionHoldMin'] as num?)?.toDouble(),
       sessionHoldMax: (json['sessionHoldMax'] as num?)?.toDouble(),
       csvPath: json['csvPath'] as String? ?? '',
+      summaryJsonPath: json['summaryJsonPath'] as String? ?? '',
       targetHoldSec: (json['targetHoldSec'] as num).toDouble(),
       baselineMaximumHoldSec: (json['baselineMaximumHoldSec'] as num)
           .toDouble(),
@@ -297,28 +404,80 @@ class TrainingSessionSummary {
 }
 
 class DayTrainingRecord {
-  final String day;
-  final List<TrainingSessionSummary> sessions;
+  final String participantId;
+  final String displayName;
+  final String calendarDate;
+  final int studyDayIndex;
+  final String? activeDailyCalibrationProfileId;
+  final int trainCount;
+  final DateTime createdAt;
+  final DateTime updatedAt;
 
-  const DayTrainingRecord({required this.day, required this.sessions});
+  const DayTrainingRecord({
+    required this.participantId,
+    required this.displayName,
+    required this.calendarDate,
+    required this.studyDayIndex,
+    required this.activeDailyCalibrationProfileId,
+    required this.trainCount,
+    required this.createdAt,
+    required this.updatedAt,
+  });
 
-  double get averageHoldDurationSec => sessions.isEmpty
-      ? 0.0
-      : meanOf(sessions.map((e) => e.bestHoldDurationSec).toList());
+  DayTrainingRecord copyWith({
+    String? displayName,
+    String? calendarDate,
+    int? studyDayIndex,
+    String? activeDailyCalibrationProfileId,
+    int? trainCount,
+    DateTime? createdAt,
+    DateTime? updatedAt,
+  }) {
+    return DayTrainingRecord(
+      participantId: participantId,
+      displayName: displayName ?? this.displayName,
+      calendarDate: calendarDate ?? this.calendarDate,
+      studyDayIndex: studyDayIndex ?? this.studyDayIndex,
+      activeDailyCalibrationProfileId:
+          activeDailyCalibrationProfileId ?? this.activeDailyCalibrationProfileId,
+      trainCount: trainCount ?? this.trainCount,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+    );
+  }
 
-  double get averageRmsDeg => sessions.isEmpty
-      ? 0.0
-      : meanOf(sessions.map((e) => e.holdRmsDeg).toList());
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'participantId': participantId,
+      'displayName': displayName,
+      'calendarDate': calendarDate,
+      'studyDayIndex': studyDayIndex,
+      'activeDailyCalibrationProfileId': activeDailyCalibrationProfileId,
+      'trainCount': trainCount,
+      'createdAt': createdAt.toIso8601String(),
+      'updatedAt': updatedAt.toIso8601String(),
+    };
+  }
 
-  int get totalFailureCount => sessions.fold(
-    0,
-    (int sum, TrainingSessionSummary item) => sum + item.failureCount,
-  );
+  factory DayTrainingRecord.fromJson(Map<String, dynamic> json) {
+    return DayTrainingRecord(
+      participantId: json['participantId'] as String,
+      displayName: json['displayName'] as String,
+      calendarDate: json['calendarDate'] as String,
+      studyDayIndex: json['studyDayIndex'] as int,
+      activeDailyCalibrationProfileId:
+          json['activeDailyCalibrationProfileId'] as String?,
+      trainCount: json['trainCount'] as int? ?? 0,
+      createdAt: DateTime.parse(json['createdAt'] as String),
+      updatedAt: DateTime.parse(json['updatedAt'] as String),
+    );
+  }
 }
 
 class TrainingSessionRecord {
   final String sessionId;
-  final String userId;
+  final String participantId;
+  final String displayName;
   final DateTime calendarDate;
   final int studyDayIndex;
   final int trainingIndex;
@@ -329,13 +488,15 @@ class TrainingSessionRecord {
   final double? variance;
   final int? failureCount;
   final bool alignmentPassed;
+  final String alignmentFailureReason;
   final String calibrationProfileIdUsed;
   final String rawCsvPath;
   final String summaryJsonPath;
 
   const TrainingSessionRecord({
     required this.sessionId,
-    required this.userId,
+    required this.participantId,
+    required this.displayName,
     required this.calendarDate,
     required this.studyDayIndex,
     required this.trainingIndex,
@@ -346,6 +507,7 @@ class TrainingSessionRecord {
     required this.variance,
     required this.failureCount,
     required this.alignmentPassed,
+    required this.alignmentFailureReason,
     required this.calibrationProfileIdUsed,
     required this.rawCsvPath,
     required this.summaryJsonPath,
@@ -388,9 +550,12 @@ class TrainingSessionRecord {
     );
     return TrainingSessionRecord(
       sessionId: summary.sessionId,
-      userId: summary.userId,
+      participantId: summary.userId,
+      displayName: summary.displayName,
       calendarDate: normalizedCalendarDate,
-      studyDayIndex: studyDayIndex,
+      studyDayIndex: summary.studyDayIndex > 0
+          ? summary.studyDayIndex
+          : studyDayIndex,
       trainingIndex: summary.trainingIndex,
       startTime: summary.completedAt,
       endTime: summary.completedAt,
@@ -403,9 +568,12 @@ class TrainingSessionRecord {
           : null,
       failureCount: summary.failureCount,
       alignmentPassed: summary.alignmentPassed,
+      alignmentFailureReason: summary.alignmentFailureReason,
       calibrationProfileIdUsed: summary.calibrationProfileIdUsed,
       rawCsvPath: summary.csvPath,
-      summaryJsonPath: summaryJsonPath,
+      summaryJsonPath: summary.summaryJsonPath.isEmpty
+          ? summaryJsonPath
+          : summary.summaryJsonPath,
     );
   }
 }
@@ -905,10 +1073,128 @@ class FullCalibrationProfile {
   }
 }
 
+class DailyCalibrationProfile extends FullCalibrationProfile {
+  final String participantId;
+  final String displayName;
+  final String calendarDate;
+  final int studyDayIndex;
+  final int version;
+
+  DailyCalibrationProfile({
+    required this.participantId,
+    required this.displayName,
+    required this.calendarDate,
+    required this.studyDayIndex,
+    required this.version,
+    required super.userId,
+    required super.calibrationProfileId,
+    required super.createdAt,
+    required super.baselineMaxHoldMeanSec,
+    required super.targetHoldSec,
+    required super.fullCalibrationRestCenter,
+    required super.fullCalibrationHoldCenter,
+    required super.restToHoldDelta,
+    required super.holdBandHalfWidth,
+    required super.holdMinRelative,
+    required super.holdMaxRelative,
+    required super.stabilityRmsThreshold,
+    required super.stabilityVarianceThreshold,
+    required super.entryVelocityThreshold,
+    required super.exitVelocityThreshold,
+    required super.dropoutGraceMs,
+    required super.samplingRateHz,
+    required super.signalQualitySummary,
+    required super.fusionAxis,
+    required super.invertFusionSign,
+    required super.holdEntryPaddingDeg,
+    required super.holdExitPaddingDeg,
+    required super.holdExitVarianceMultiplier,
+    required super.holdStableRequiredMs,
+    required super.holdReentryStableRequiredMs,
+    required super.preferredHapticAmplitude,
+    required super.preferredHapticPitchHz,
+  }) : super();
+
+  factory DailyCalibrationProfile.fromBase({
+    required FullCalibrationProfile base,
+    required String participantId,
+    required String displayName,
+    required String calendarDate,
+    required int studyDayIndex,
+    required int version,
+  }) {
+    return DailyCalibrationProfile(
+      participantId: participantId,
+      displayName: displayName,
+      calendarDate: calendarDate,
+      studyDayIndex: studyDayIndex,
+      version: version,
+      userId: base.userId,
+      calibrationProfileId: base.calibrationProfileId,
+      createdAt: base.createdAt,
+      baselineMaxHoldMeanSec: base.baselineMaxHoldMeanSec,
+      targetHoldSec: base.targetHoldSec,
+      fullCalibrationRestCenter: base.fullCalibrationRestCenter,
+      fullCalibrationHoldCenter: base.fullCalibrationHoldCenter,
+      restToHoldDelta: base.restToHoldDelta,
+      holdBandHalfWidth: base.holdBandHalfWidth,
+      holdMinRelative: base.holdMinRelative,
+      holdMaxRelative: base.holdMaxRelative,
+      stabilityRmsThreshold: base.stabilityRmsThreshold,
+      stabilityVarianceThreshold: base.stabilityVarianceThreshold,
+      entryVelocityThreshold: base.entryVelocityThreshold,
+      exitVelocityThreshold: base.exitVelocityThreshold,
+      dropoutGraceMs: base.dropoutGraceMs,
+      samplingRateHz: base.samplingRateHz,
+      signalQualitySummary: base.signalQualitySummary,
+      fusionAxis: base.fusionAxis,
+      invertFusionSign: base.invertFusionSign,
+      holdEntryPaddingDeg: base.holdEntryPaddingDeg,
+      holdExitPaddingDeg: base.holdExitPaddingDeg,
+      holdExitVarianceMultiplier: base.holdExitVarianceMultiplier,
+      holdStableRequiredMs: base.holdStableRequiredMs,
+      holdReentryStableRequiredMs: base.holdReentryStableRequiredMs,
+      preferredHapticAmplitude: base.preferredHapticAmplitude,
+      preferredHapticPitchHz: base.preferredHapticPitchHz,
+    );
+  }
+
+  @override
+  Map<String, Object> toJson() {
+    return <String, Object>{
+      ...super.toJson(),
+      'participantId': participantId,
+      'displayName': displayName,
+      'calendarDate': calendarDate,
+      'studyDayIndex': studyDayIndex,
+      'version': version,
+    };
+  }
+
+  factory DailyCalibrationProfile.fromJson(Map<String, dynamic> json) {
+    final FullCalibrationProfile base = FullCalibrationProfile.fromJson(json);
+    return DailyCalibrationProfile.fromBase(
+      base: base,
+      participantId:
+          json['participantId'] as String? ?? json['userId'] as String,
+      displayName:
+          json['displayName'] as String? ??
+          json['participantName'] as String? ??
+          json['userId'] as String,
+      calendarDate:
+          json['calendarDate'] as String? ??
+          dayStamp(DateTime.parse(json['createdAt'] as String)),
+      studyDayIndex: json['studyDayIndex'] as int? ?? 1,
+      version: json['version'] as int? ?? 1,
+    );
+  }
+}
+
 class SessionAlignmentProfile {
   final String userId;
   final String sessionId;
   final String day;
+  final int studyDayIndex;
   final int trainingIndex;
   final DateTime alignmentTimestamp;
   final double currentRestCenter;
@@ -929,6 +1215,7 @@ class SessionAlignmentProfile {
     required this.userId,
     required this.sessionId,
     required this.day,
+    required this.studyDayIndex,
     required this.trainingIndex,
     required this.alignmentTimestamp,
     required this.currentRestCenter,
@@ -947,6 +1234,7 @@ class SessionAlignmentProfile {
   });
 
   SessionAlignmentProfile copyWith({
+    int? studyDayIndex,
     double? currentRestCenter,
     double? currentAnchorHoldCenter,
     double? currentRestToHoldDelta,
@@ -964,6 +1252,7 @@ class SessionAlignmentProfile {
       userId: userId,
       sessionId: sessionId,
       day: day,
+      studyDayIndex: studyDayIndex ?? this.studyDayIndex,
       trainingIndex: trainingIndex,
       alignmentTimestamp: alignmentTimestamp,
       currentRestCenter: currentRestCenter ?? this.currentRestCenter,
@@ -992,6 +1281,7 @@ class SessionAlignmentProfile {
       'userId': userId,
       'sessionId': sessionId,
       'day': day,
+      'studyDayIndex': studyDayIndex,
       'trainingIndex': trainingIndex,
       'alignmentTimestamp': alignmentTimestamp.toIso8601String(),
       'currentRestCenter': currentRestCenter,
@@ -1015,6 +1305,7 @@ class SessionAlignmentProfile {
       userId: json['userId'] as String,
       sessionId: json['sessionId'] as String,
       day: json['day'] as String,
+      studyDayIndex: json['studyDayIndex'] as int? ?? 1,
       trainingIndex: json['trainingIndex'] as int,
       alignmentTimestamp: DateTime.parse(json['alignmentTimestamp'] as String),
       currentRestCenter: (json['currentRestCenter'] as num).toDouble(),
@@ -1131,6 +1422,7 @@ class SessionAlignmentEngine {
     required String userId,
     required String sessionId,
     required String day,
+    required int studyDayIndex,
     required int trainingIndex,
     required DateTime alignmentTimestamp,
     required List<double> restSamplesDeg,
@@ -1148,6 +1440,7 @@ class SessionAlignmentEngine {
         userId: userId,
         sessionId: sessionId,
         day: day,
+        studyDayIndex: studyDayIndex,
         trainingIndex: trainingIndex,
         alignmentTimestamp: alignmentTimestamp,
         reason: repeatedFailureCount >= 2
@@ -1163,6 +1456,7 @@ class SessionAlignmentEngine {
         userId: userId,
         sessionId: sessionId,
         day: day,
+        studyDayIndex: studyDayIndex,
         trainingIndex: trainingIndex,
         alignmentTimestamp: alignmentTimestamp,
         reason: repeatedFailureCount >= 2
@@ -1191,6 +1485,7 @@ class SessionAlignmentEngine {
           userId: userId,
           sessionId: sessionId,
           day: day,
+          studyDayIndex: studyDayIndex,
           trainingIndex: trainingIndex,
           alignmentTimestamp: alignmentTimestamp,
           reason: repeatedFailureCount >= 2
@@ -1207,6 +1502,7 @@ class SessionAlignmentEngine {
           userId: userId,
           sessionId: sessionId,
           day: day,
+          studyDayIndex: studyDayIndex,
           trainingIndex: trainingIndex,
           alignmentTimestamp: alignmentTimestamp,
           reason: repeatedFailureCount >= 2
@@ -1225,6 +1521,7 @@ class SessionAlignmentEngine {
           userId: userId,
           sessionId: sessionId,
           day: day,
+          studyDayIndex: studyDayIndex,
           trainingIndex: trainingIndex,
           alignmentTimestamp: alignmentTimestamp,
           reason: repeatedFailureCount >= 2
@@ -1240,6 +1537,7 @@ class SessionAlignmentEngine {
           userId: userId,
           sessionId: sessionId,
           day: day,
+          studyDayIndex: studyDayIndex,
           trainingIndex: trainingIndex,
           alignmentTimestamp: alignmentTimestamp,
           reason: repeatedFailureCount >= 2
@@ -1261,6 +1559,7 @@ class SessionAlignmentEngine {
           userId: userId,
           sessionId: sessionId,
           day: day,
+          studyDayIndex: studyDayIndex,
           trainingIndex: trainingIndex,
           alignmentTimestamp: alignmentTimestamp,
           reason: repeatedFailureCount >= 2
@@ -1280,6 +1579,7 @@ class SessionAlignmentEngine {
           userId: userId,
           sessionId: sessionId,
           day: day,
+          studyDayIndex: studyDayIndex,
           trainingIndex: trainingIndex,
           alignmentTimestamp: alignmentTimestamp,
           reason: repeatedFailureCount >= 2
@@ -1299,6 +1599,7 @@ class SessionAlignmentEngine {
           userId: userId,
           sessionId: sessionId,
           day: day,
+          studyDayIndex: studyDayIndex,
           trainingIndex: trainingIndex,
           alignmentTimestamp: alignmentTimestamp,
           reason: repeatedFailureCount >= 2
@@ -1327,6 +1628,7 @@ class SessionAlignmentEngine {
         userId: userId,
         sessionId: sessionId,
         day: day,
+        studyDayIndex: studyDayIndex,
         trainingIndex: trainingIndex,
         alignmentTimestamp: alignmentTimestamp,
         currentRestCenter: restStats.center,
@@ -1352,6 +1654,7 @@ class SessionAlignmentEngine {
     required String userId,
     required String sessionId,
     required String day,
+    required int studyDayIndex,
     required int trainingIndex,
     required DateTime alignmentTimestamp,
     required String reason,
@@ -1369,6 +1672,7 @@ class SessionAlignmentEngine {
         userId: userId,
         sessionId: sessionId,
         day: day,
+        studyDayIndex: studyDayIndex,
         trainingIndex: trainingIndex,
         alignmentTimestamp: alignmentTimestamp,
         currentRestCenter: currentRestCenter,
@@ -1394,108 +1698,624 @@ class SessionAlignmentEngine {
   }
 }
 
-class CalibrationProfileStore {
-  const CalibrationProfileStore._();
+class DibhDataPaths {
+  const DibhDataPaths._();
 
-  static Future<File> _fullCalibrationFile() async {
-    final Directory directory = await getApplicationDocumentsDirectory();
+  static Future<Directory> _ensureDirectory(Directory directory) async {
     if (!await directory.exists()) {
       await directory.create(recursive: true);
     }
-    return File('${directory.path}/full_calibration_profiles.json');
+    return directory;
   }
 
-  static Future<File> _alignmentHistoryFile() async {
-    final Directory directory = await getApplicationDocumentsDirectory();
-    if (!await directory.exists()) {
-      await directory.create(recursive: true);
-    }
-    return File('${directory.path}/session_alignment_history.json');
+  static Future<Directory> appDirectory() async {
+    final Directory documents = await getApplicationDocumentsDirectory();
+    return _ensureDirectory(Directory('${documents.path}/DIBH_Data'));
   }
 
-  static Future<Map<String, dynamic>> _loadFullCalibrationMap() async {
-    final File file = await _fullCalibrationFile();
-    if (!await file.exists()) {
-      return <String, dynamic>{};
+  static Future<Directory> participantsDirectory() async {
+    final Directory root = await appDirectory();
+    return _ensureDirectory(Directory('${root.path}/participants'));
+  }
+
+  static Future<List<Directory>> listParticipantDirectories() async {
+    final Directory directory = await participantsDirectory();
+    return directory
+        .listSync()
+        .whereType<Directory>()
+        .toList()
+      ..sort((Directory a, Directory b) => a.path.compareTo(b.path));
+  }
+
+  static Future<Directory> participantDirectory(String participantId) async {
+    final Directory root = await participantsDirectory();
+    return _ensureDirectory(
+      Directory('${root.path}/${safeFileToken(participantId)}'),
+    );
+  }
+
+  static Future<File> participantProfileFile(String participantId) async {
+    final Directory directory = await participantDirectory(participantId);
+    return File('${directory.path}/profile.json');
+  }
+
+  static Future<File> currentUserFile() async {
+    final Directory root = await appDirectory();
+    return File('${root.path}/current_user_session.json');
+  }
+
+  static Future<File> dayRecordsFile(String participantId) async {
+    final Directory directory = await participantDirectory(participantId);
+    return File('${directory.path}/day_records.json');
+  }
+
+  static Future<Directory> calibrationsDirectory(String participantId) async {
+    final Directory directory = await participantDirectory(participantId);
+    return _ensureDirectory(Directory('${directory.path}/calibrations'));
+  }
+
+  static Future<File> calibrationFile({
+    required String participantId,
+    required int studyDayIndex,
+    required int version,
+  }) async {
+    final Directory directory = await calibrationsDirectory(participantId);
+    return File(
+      '${directory.path}/day_${studyDayIndex}_calibration_v$version.json',
+    );
+  }
+
+  static Future<File> alignmentHistoryFile(String participantId) async {
+    final Directory directory = await participantDirectory(participantId);
+    return File('${directory.path}/alignment_history.json');
+  }
+
+  static Future<Directory> sessionsDirectory(String participantId) async {
+    final Directory directory = await participantDirectory(participantId);
+    return _ensureDirectory(Directory('${directory.path}/sessions'));
+  }
+
+  static Future<Directory> sessionDayDirectory(
+    String participantId,
+    int studyDayIndex,
+  ) async {
+    final Directory sessions = await sessionsDirectory(participantId);
+    return _ensureDirectory(Directory('${sessions.path}/day_$studyDayIndex'));
+  }
+
+  static Future<File> sessionSummaryFile({
+    required String participantId,
+    required int studyDayIndex,
+    required int trainingIndex,
+  }) async {
+    final Directory directory = await sessionDayDirectory(
+      participantId,
+      studyDayIndex,
+    );
+    return File('${directory.path}/train_${trainingIndex}_summary.json');
+  }
+}
+
+class ParticipantService {
+  const ParticipantService._();
+
+  static ParticipantProfile? _currentParticipantCache;
+
+  static Future<ParticipantProfile?> getCurrentParticipant() async {
+    if (_currentParticipantCache != null) {
+      return _currentParticipantCache;
     }
+    final PersistedUserSession? currentUser = await CurrentUserStore.loadCurrentUser();
+    if (currentUser == null) return null;
+    final ParticipantProfile? profile = await loadParticipantProfile(
+      currentUser.userInfo.participantId,
+    );
+    _currentParticipantCache = profile;
+    return profile;
+  }
+
+  static Future<void> setCurrentParticipant(String participantId) async {
+    final ParticipantProfile? profile = await loadParticipantProfile(
+      participantId,
+    );
+    if (profile == null) return;
+    _currentParticipantCache = profile;
+    CalibrationService.clearCache();
+    await CurrentUserStore.saveCurrentUser(
+      PersistedUserSession(
+        userInfo: UserRegistration(
+          name: profile.displayName,
+          participantId: profile.participantId,
+        ),
+        registeredAt: profile.studyStartDate,
+      ),
+    );
+  }
+
+  static Future<ParticipantProfile?> loadParticipantProfile(
+    String participantId,
+  ) async {
+    if (_currentParticipantCache?.participantId == participantId) {
+      return _currentParticipantCache;
+    }
+    final File file = await DibhDataPaths.participantProfileFile(participantId);
+    if (!await file.exists()) return null;
     final String content = await file.readAsString();
-    if (content.trim().isEmpty) {
-      return <String, dynamic>{};
+    if (content.trim().isEmpty) return null;
+    final ParticipantProfile profile = ParticipantProfile.fromJson(
+      jsonDecode(content) as Map<String, dynamic>,
+    );
+    _currentParticipantCache = profile;
+    return profile;
+  }
+
+  static Future<ParticipantProfile> createParticipantProfile(
+    String participantId,
+    String displayName,
+  ) async {
+    final ParticipantProfile? existing = await loadParticipantProfile(
+      participantId,
+    );
+    final ParticipantProfile profile =
+        existing?.copyWith(displayName: displayName) ??
+        ParticipantProfile(
+          participantId: participantId,
+          displayName: displayName,
+          createdAt: DateTime.now(),
+          studyStartDate: DateTime.now(),
+          baselineMaxHoldMeanSec: 0.0,
+          targetHoldSec: 0.0,
+          preferredHapticAmplitude: 180,
+          preferredHapticPitchHz: 6.0,
+          preferredFusionAxis: 'X',
+          preferredInvertFusionSign: false,
+        );
+    await saveParticipantProfile(profile);
+    return profile;
+  }
+
+  static Future<void> saveParticipantProfile(ParticipantProfile profile) async {
+    final File file = await DibhDataPaths.participantProfileFile(
+      profile.participantId,
+    );
+    await file.writeAsString(jsonEncode(profile.toJson()));
+    final PersistedUserSession? currentUser = await CurrentUserStore.loadCurrentUser();
+    if (currentUser != null &&
+        currentUser.userInfo.participantId == profile.participantId) {
+      _currentParticipantCache = profile;
+      await CurrentUserStore.saveCurrentUser(
+        PersistedUserSession(
+          userInfo: UserRegistration(
+            name: profile.displayName,
+            participantId: profile.participantId,
+          ),
+          registeredAt: profile.studyStartDate,
+        ),
+      );
     }
-    return jsonDecode(content) as Map<String, dynamic>;
   }
 
-  static Future<FullCalibrationProfile?> loadProfile(String userId) async {
-    final Map<String, dynamic> profiles = await _loadFullCalibrationMap();
-    final Map<String, dynamic>? json =
-        profiles[userId] as Map<String, dynamic>?;
-    if (json == null) return null;
-    return FullCalibrationProfile.fromJson(json);
+  static void clearCache() {
+    _currentParticipantCache = null;
   }
+}
 
-  static Future<void> saveProfile(FullCalibrationProfile profile) async {
-    final File file = await _fullCalibrationFile();
-    final Map<String, dynamic> profiles = await _loadFullCalibrationMap();
-    profiles[profile.userId] = profile.toJson();
-    await file.writeAsString(jsonEncode(profiles));
-  }
+class DayTrainingService {
+  const DayTrainingService._();
 
-  static Future<List<SessionAlignmentProfile>> loadAlignmentHistory() async {
-    final File file = await _alignmentHistoryFile();
-    if (!await file.exists()) {
-      return <SessionAlignmentProfile>[];
-    }
+  static Future<List<DayTrainingRecord>> loadRecordsForParticipant(
+    String participantId,
+  ) async {
+    final File file = await DibhDataPaths.dayRecordsFile(participantId);
+    if (!await file.exists()) return <DayTrainingRecord>[];
     final String content = await file.readAsString();
-    if (content.trim().isEmpty) {
-      return <SessionAlignmentProfile>[];
+    if (content.trim().isEmpty) return <DayTrainingRecord>[];
+    final List<dynamic> decoded = jsonDecode(content) as List<dynamic>;
+    final List<DayTrainingRecord> records = decoded
+        .cast<Map<String, dynamic>>()
+        .map(DayTrainingRecord.fromJson)
+        .toList();
+    records.sort((DayTrainingRecord a, DayTrainingRecord b) {
+      final int dayCompare = a.studyDayIndex.compareTo(b.studyDayIndex);
+      if (dayCompare != 0) return dayCompare;
+      return a.calendarDate.compareTo(b.calendarDate);
+    });
+    return records;
+  }
+
+  static Future<void> _saveRecords(
+    String participantId,
+    List<DayTrainingRecord> records,
+  ) async {
+    final File file = await DibhDataPaths.dayRecordsFile(participantId);
+    await file.writeAsString(
+      jsonEncode(records.map((DayTrainingRecord item) => item.toJson()).toList()),
+    );
+  }
+
+  static Future<DayTrainingRecord?> getTodayRecord(String participantId) async {
+    final String today = dayStamp(DateTime.now());
+    final List<DayTrainingRecord> records = await loadRecordsForParticipant(
+      participantId,
+    );
+    return records.cast<DayTrainingRecord?>().firstWhere(
+      (DayTrainingRecord? record) => record?.calendarDate == today,
+      orElse: () => null,
+    );
+  }
+
+  static Future<DayTrainingRecord?> getRecordForStudyDay(
+    String participantId,
+    int studyDayIndex,
+  ) async {
+    final List<DayTrainingRecord> records = await loadRecordsForParticipant(
+      participantId,
+    );
+    return records.cast<DayTrainingRecord?>().firstWhere(
+      (DayTrainingRecord? record) => record?.studyDayIndex == studyDayIndex,
+      orElse: () => null,
+    );
+  }
+
+  static Future<DayTrainingRecord> getOrCreateTodayRecord(
+    String participantId,
+  ) async {
+    final String today = dayStamp(DateTime.now());
+    final List<DayTrainingRecord> records = await loadRecordsForParticipant(
+      participantId,
+    );
+    final DayTrainingRecord? existing = records.cast<DayTrainingRecord?>()
+        .firstWhere(
+          (DayTrainingRecord? record) => record?.calendarDate == today,
+          orElse: () => null,
+        );
+    if (existing != null) return existing;
+
+    final ParticipantProfile? profile =
+        await ParticipantService.loadParticipantProfile(participantId);
+    final int nextStudyDayIndex = records.isEmpty
+        ? 1
+        : records.map((DayTrainingRecord item) => item.studyDayIndex).reduce(max) +
+              1;
+    final DayTrainingRecord record = DayTrainingRecord(
+      participantId: participantId,
+      displayName: profile?.displayName ?? participantId,
+      calendarDate: today,
+      studyDayIndex: nextStudyDayIndex,
+      activeDailyCalibrationProfileId: null,
+      trainCount: 0,
+      createdAt: DateTime.now(),
+      updatedAt: DateTime.now(),
+    );
+    records.add(record);
+    await _saveRecords(participantId, records);
+    return record;
+  }
+
+  static Future<int> getStudyDayIndex(
+    String participantId,
+    String calendarDate,
+  ) async {
+    final List<DayTrainingRecord> records = await loadRecordsForParticipant(
+      participantId,
+    );
+    final DayTrainingRecord? existing = records.cast<DayTrainingRecord?>()
+        .firstWhere(
+          (DayTrainingRecord? record) => record?.calendarDate == calendarDate,
+          orElse: () => null,
+        );
+    if (existing != null) return existing.studyDayIndex;
+    if (records.isEmpty) return 1;
+    return records.map((DayTrainingRecord item) => item.studyDayIndex).reduce(max) +
+        1;
+  }
+
+  static Future<int> getNextTrainingIndex(
+    String participantId,
+    int studyDayIndex,
+  ) async {
+    final DayTrainingRecord? record = await getRecordForStudyDay(
+      participantId,
+      studyDayIndex,
+    );
+    return (record?.trainCount ?? 0) + 1;
+  }
+
+  static Future<void> saveDayRecord(DayTrainingRecord record) async {
+    final List<DayTrainingRecord> records = await loadRecordsForParticipant(
+      record.participantId,
+    );
+    final int index = records.indexWhere(
+      (DayTrainingRecord item) =>
+          item.studyDayIndex == record.studyDayIndex &&
+          item.calendarDate == record.calendarDate,
+    );
+    if (index >= 0) {
+      records[index] = record;
+    } else {
+      records.add(record);
     }
+    await _saveRecords(record.participantId, records);
+  }
+
+  static Future<void> setActiveCalibrationProfileId({
+    required String participantId,
+    required int studyDayIndex,
+    required String calibrationProfileId,
+  }) async {
+    final DayTrainingRecord record =
+        await getOrCreateTodayRecord(participantId);
+    final DayTrainingRecord updated = record.copyWith(
+      activeDailyCalibrationProfileId: calibrationProfileId,
+      updatedAt: DateTime.now(),
+    );
+    await saveDayRecord(
+      updated.studyDayIndex == studyDayIndex
+          ? updated
+          : updated.copyWith(studyDayIndex: studyDayIndex),
+    );
+  }
+
+  static Future<void> registerCompletedTraining({
+    required String participantId,
+    required int studyDayIndex,
+    required int trainingIndex,
+  }) async {
+    final DayTrainingRecord? existing = await getRecordForStudyDay(
+      participantId,
+      studyDayIndex,
+    );
+    if (existing == null) return;
+    await saveDayRecord(
+      existing.copyWith(
+        trainCount: max(existing.trainCount, trainingIndex),
+        updatedAt: DateTime.now(),
+      ),
+    );
+  }
+}
+
+class CalibrationService {
+  const CalibrationService._();
+
+  static DailyCalibrationProfile? _cachedCalibration;
+  static String? _currentCalibrationKey;
+
+  static void clearCache() {
+    _cachedCalibration = null;
+    _currentCalibrationKey = null;
+  }
+
+  static Future<List<DailyCalibrationProfile>> listCalibrationsForParticipant(
+    String participantId,
+  ) async {
+    final Directory directory = await DibhDataPaths.calibrationsDirectory(
+      participantId,
+    );
+    final List<File> files = directory
+        .listSync()
+        .whereType<File>()
+        .where((File file) => file.path.endsWith('.json'))
+        .toList()
+      ..sort((File a, File b) => a.path.compareTo(b.path));
+    final List<DailyCalibrationProfile> profiles = <DailyCalibrationProfile>[];
+    for (final File file in files) {
+      final String content = await file.readAsString();
+      if (content.trim().isEmpty) continue;
+      profiles.add(
+        DailyCalibrationProfile.fromJson(
+          jsonDecode(content) as Map<String, dynamic>,
+        ),
+      );
+    }
+    profiles.sort((DailyCalibrationProfile a, DailyCalibrationProfile b) {
+      final int dayCompare = a.studyDayIndex.compareTo(b.studyDayIndex);
+      if (dayCompare != 0) return dayCompare;
+      final int versionCompare = a.version.compareTo(b.version);
+      if (versionCompare != 0) return versionCompare;
+      return a.createdAt.compareTo(b.createdAt);
+    });
+    return profiles;
+  }
+
+  static Future<int> nextCalibrationVersion(
+    String participantId,
+    int studyDayIndex,
+  ) async {
+    final List<DailyCalibrationProfile> profiles =
+        await listCalibrationsForParticipant(participantId);
+    final List<DailyCalibrationProfile> matching = profiles
+        .where((DailyCalibrationProfile profile) => profile.studyDayIndex == studyDayIndex)
+        .toList();
+    if (matching.isEmpty) return 1;
+    return matching.map((DailyCalibrationProfile item) => item.version).reduce(max) +
+        1;
+  }
+
+  static Future<DailyCalibrationProfile?> getDailyCalibration(
+    String participantId,
+    int studyDayIndex,
+  ) async {
+    final String cachePrefix = '$participantId:$studyDayIndex:';
+    if (_cachedCalibration != null &&
+        _currentCalibrationKey != null &&
+        _currentCalibrationKey!.startsWith(cachePrefix)) {
+      return _cachedCalibration;
+    }
+    final DayTrainingRecord? dayRecord = await DayTrainingService.getRecordForStudyDay(
+      participantId,
+      studyDayIndex,
+    );
+    final List<DailyCalibrationProfile> profiles =
+        await listCalibrationsForParticipant(participantId);
+    final List<DailyCalibrationProfile> matching = profiles
+        .where((DailyCalibrationProfile profile) => profile.studyDayIndex == studyDayIndex)
+        .toList();
+    if (matching.isEmpty) return null;
+
+    DailyCalibrationProfile? selected;
+    final String? activeId = dayRecord?.activeDailyCalibrationProfileId;
+    if (activeId != null) {
+      selected = matching.cast<DailyCalibrationProfile?>().firstWhere(
+        (DailyCalibrationProfile? profile) =>
+            profile?.calibrationProfileId == activeId,
+        orElse: () => null,
+      );
+    }
+    selected ??= matching.last;
+    final String cacheKey =
+        '$participantId:$studyDayIndex:${selected.calibrationProfileId}';
+    _cachedCalibration = selected;
+    _currentCalibrationKey = cacheKey;
+    return selected;
+  }
+
+  static Future<DailyCalibrationProfile?> getActiveDailyCalibration(
+    String participantId,
+    int studyDayIndex,
+  ) async {
+    return getDailyCalibration(participantId, studyDayIndex);
+  }
+
+  static Future<DailyCalibrationProfile> saveDailyCalibration(
+    DailyCalibrationProfile profile,
+  ) async {
+    final int version = profile.version > 0
+        ? profile.version
+        : await nextCalibrationVersion(
+            profile.participantId,
+            profile.studyDayIndex,
+          );
+    final DailyCalibrationProfile stored = profile.version == version
+        ? profile
+        : DailyCalibrationProfile.fromBase(
+            base: profile,
+            participantId: profile.participantId,
+            displayName: profile.displayName,
+            calendarDate: profile.calendarDate,
+            studyDayIndex: profile.studyDayIndex,
+            version: version,
+          );
+    final File file = await DibhDataPaths.calibrationFile(
+      participantId: stored.participantId,
+      studyDayIndex: stored.studyDayIndex,
+      version: stored.version,
+    );
+    await file.writeAsString(jsonEncode(stored.toJson()));
+    await DayTrainingService.setActiveCalibrationProfileId(
+      participantId: stored.participantId,
+      studyDayIndex: stored.studyDayIndex,
+      calibrationProfileId: stored.calibrationProfileId,
+    );
+    _cachedCalibration = stored;
+    _currentCalibrationKey =
+        '${stored.participantId}:${stored.studyDayIndex}:${stored.calibrationProfileId}';
+    return stored;
+  }
+
+  static Future<List<SessionAlignmentProfile>> loadAlignmentHistory(
+    String participantId,
+  ) async {
+    final File file = await DibhDataPaths.alignmentHistoryFile(participantId);
+    if (!await file.exists()) return <SessionAlignmentProfile>[];
+    final String content = await file.readAsString();
+    if (content.trim().isEmpty) return <SessionAlignmentProfile>[];
     final List<dynamic> decoded = jsonDecode(content) as List<dynamic>;
     return decoded
         .cast<Map<String, dynamic>>()
         .map(SessionAlignmentProfile.fromJson)
-        .toList();
+        .toList()
+      ..sort((a, b) => a.alignmentTimestamp.compareTo(b.alignmentTimestamp));
   }
 
   static Future<void> appendAlignmentProfile(
     SessionAlignmentProfile profile,
   ) async {
-    final File file = await _alignmentHistoryFile();
-    final List<SessionAlignmentProfile> history = await loadAlignmentHistory();
+    final File file = await DibhDataPaths.alignmentHistoryFile(profile.userId);
+    final List<SessionAlignmentProfile> history = await loadAlignmentHistory(
+      profile.userId,
+    );
     history.add(profile);
     await file.writeAsString(
-      jsonEncode(history.map((item) => item.toJson()).toList()),
+      jsonEncode(history.map((SessionAlignmentProfile item) => item.toJson()).toList()),
     );
+  }
+}
+
+class CalibrationProfileStore {
+  const CalibrationProfileStore._();
+
+  static Future<FullCalibrationProfile?> loadProfile(String userId) async {
+    final DayTrainingRecord? todayRecord = await DayTrainingService.getTodayRecord(
+      userId,
+    );
+    if (todayRecord == null) return null;
+    return CalibrationService.getActiveDailyCalibration(
+      userId,
+      todayRecord.studyDayIndex,
+    );
+  }
+
+  static Future<void> saveProfile(FullCalibrationProfile profile) async {
+    if (profile is DailyCalibrationProfile) {
+      await CalibrationService.saveDailyCalibration(profile);
+      return;
+    }
+
+    final ParticipantProfile? participant = await ParticipantService
+        .loadParticipantProfile(profile.userId);
+    final DayTrainingRecord dayRecord = await DayTrainingService.getOrCreateTodayRecord(
+      profile.userId,
+    );
+    final DailyCalibrationProfile wrapped = DailyCalibrationProfile.fromBase(
+      base: profile,
+      participantId: profile.userId,
+      displayName: participant?.displayName ?? profile.userId,
+      calendarDate: dayRecord.calendarDate,
+      studyDayIndex: dayRecord.studyDayIndex,
+      version: await CalibrationService.nextCalibrationVersion(
+        profile.userId,
+        dayRecord.studyDayIndex,
+      ),
+    );
+    await CalibrationService.saveDailyCalibration(wrapped);
+  }
+
+  static Future<List<SessionAlignmentProfile>> loadAlignmentHistory() async {
+    final List<Directory> participants = await DibhDataPaths.listParticipantDirectories();
+    final List<SessionAlignmentProfile> history = <SessionAlignmentProfile>[];
+    for (final Directory directory in participants) {
+      final String participantId =
+          directory.path.split(Platform.pathSeparator).last;
+      history.addAll(await CalibrationService.loadAlignmentHistory(participantId));
+    }
+    history.sort((a, b) => a.alignmentTimestamp.compareTo(b.alignmentTimestamp));
+    return history;
+  }
+
+  static Future<void> appendAlignmentProfile(
+    SessionAlignmentProfile profile,
+  ) async {
+    await CalibrationService.appendAlignmentProfile(profile);
   }
 
   static Future<int> nextTrainingIndex({
     required String userId,
     required String day,
   }) async {
-    final List<SessionAlignmentProfile> history = await loadAlignmentHistory();
-    final List<SessionAlignmentProfile> matching = history
-        .where((item) => item.userId == userId && item.day == day)
-        .toList();
-    if (matching.isEmpty) return 1;
-    final int maxTrainingIndex = matching
-        .map((item) => item.trainingIndex)
-        .reduce(max);
-    return maxTrainingIndex + 1;
+    final int studyDayIndex = await DayTrainingService.getStudyDayIndex(
+      userId,
+      day,
+    );
+    return DayTrainingService.getNextTrainingIndex(userId, studyDayIndex);
   }
 }
 
 class CurrentUserStore {
   const CurrentUserStore._();
 
-  static Future<File> _currentUserFile() async {
-    final Directory directory = await getApplicationDocumentsDirectory();
-    if (!await directory.exists()) {
-      await directory.create(recursive: true);
-    }
-    return File('${directory.path}/current_user_session.json');
-  }
-
   static Future<PersistedUserSession?> loadCurrentUser() async {
-    final File file = await _currentUserFile();
+    final File file = await DibhDataPaths.currentUserFile();
     if (!await file.exists()) return null;
     final String content = await file.readAsString();
     if (content.trim().isEmpty) return null;
@@ -1505,15 +2325,17 @@ class CurrentUserStore {
   }
 
   static Future<void> saveCurrentUser(PersistedUserSession session) async {
-    final File file = await _currentUserFile();
+    final File file = await DibhDataPaths.currentUserFile();
     await file.writeAsString(jsonEncode(session.toJson()));
   }
 
   static Future<void> clear() async {
-    final File file = await _currentUserFile();
+    final File file = await DibhDataPaths.currentUserFile();
     if (await file.exists()) {
       await file.delete();
     }
+    ParticipantService.clearCache();
+    CalibrationService.clearCache();
   }
 }
 
@@ -1521,105 +2343,228 @@ Future<void> persistCurrentUserSession({
   required UserRegistration userInfo,
   required DateTime fallbackRegisteredAt,
 }) async {
-  final PersistedUserSession? existing =
-      await CurrentUserStore.loadCurrentUser();
-  final DateTime registeredAt =
-      existing != null &&
-          existing.userInfo.participantId == userInfo.participantId
-      ? existing.registeredAt
-      : fallbackRegisteredAt;
+  final ParticipantProfile? participant = await ParticipantService
+      .loadParticipantProfile(userInfo.participantId);
+  final PersistedUserSession? existing = await CurrentUserStore.loadCurrentUser();
+  final DateTime registeredAt = participant?.studyStartDate ??
+      ((existing != null &&
+              existing.userInfo.participantId == userInfo.participantId)
+          ? existing.registeredAt
+          : fallbackRegisteredAt);
   await CurrentUserStore.saveCurrentUser(
-    PersistedUserSession(userInfo: userInfo, registeredAt: registeredAt),
+    PersistedUserSession(
+      userInfo: UserRegistration(
+        name: participant?.displayName ?? userInfo.name,
+        participantId: userInfo.participantId,
+      ),
+      registeredAt: registeredAt,
+    ),
   );
 }
 
 class TrainingSessionStore {
   const TrainingSessionStore._();
 
-  static Future<File> _sessionSummaryFile() async {
-    final Directory directory = await getApplicationDocumentsDirectory();
-    if (!await directory.exists()) {
-      await directory.create(recursive: true);
-    }
-    return File('${directory.path}/training_session_summaries.json');
-  }
-
   static Future<List<TrainingSessionSummary>> loadAll() async {
-    final File file = await _sessionSummaryFile();
-    if (!await file.exists()) return <TrainingSessionSummary>[];
-    final String content = await file.readAsString();
-    if (content.trim().isEmpty) return <TrainingSessionSummary>[];
-    final List<dynamic> decoded = jsonDecode(content) as List<dynamic>;
-    return decoded
-        .cast<Map<String, dynamic>>()
-        .map(TrainingSessionSummary.fromJson)
-        .toList();
+    final List<TrainingSessionSummary> summaries = <TrainingSessionSummary>[];
+    final List<Directory> participants = await DibhDataPaths.listParticipantDirectories();
+    for (final Directory directory in participants) {
+      final String participantId =
+          directory.path.split(Platform.pathSeparator).last;
+      summaries.addAll(await loadForUser(participantId));
+    }
+    summaries.sort((a, b) => a.completedAt.compareTo(b.completedAt));
+    return summaries;
   }
 
   static Future<List<TrainingSessionSummary>> loadForUser(String userId) async {
-    final List<TrainingSessionSummary> all = await loadAll();
-    return all.where((item) => item.userId == userId).toList()
-      ..sort((a, b) => a.completedAt.compareTo(b.completedAt));
-  }
-
-  static Future<String> summaryFilePath() async {
-    return (await _sessionSummaryFile()).path;
-  }
-
-  static Future<void> appendSummary(TrainingSessionSummary summary) async {
-    final File file = await _sessionSummaryFile();
-    final List<TrainingSessionSummary> all = await loadAll();
-    all.add(summary);
-    await file.writeAsString(
-      jsonEncode(all.map((item) => item.toJson()).toList()),
+    final Directory sessionsDirectory = await DibhDataPaths.sessionsDirectory(
+      userId,
     );
+    if (!await sessionsDirectory.exists()) {
+      return <TrainingSessionSummary>[];
+    }
+    final List<File> files = sessionsDirectory
+        .listSync(recursive: true)
+        .whereType<File>()
+        .where((File file) => file.path.endsWith('_summary.json'))
+        .toList()
+      ..sort((File a, File b) => a.path.compareTo(b.path));
+    final List<TrainingSessionSummary> summaries = <TrainingSessionSummary>[];
+    for (final File file in files) {
+      final String content = await file.readAsString();
+      if (content.trim().isEmpty) continue;
+      final TrainingSessionSummary summary = TrainingSessionSummary.fromJson(
+        jsonDecode(content) as Map<String, dynamic>,
+      );
+      summaries.add(
+        summary.summaryJsonPath.isEmpty
+            ? TrainingSessionSummary(
+                userId: summary.userId,
+                displayName: summary.displayName,
+                sessionId: summary.sessionId,
+                day: summary.day,
+                studyDayIndex: summary.studyDayIndex,
+                trainingIndex: summary.trainingIndex,
+                completedAt: summary.completedAt,
+                bestHoldDurationSec: summary.bestHoldDurationSec,
+                holdRmsDeg: summary.holdRmsDeg,
+                holdVarianceDeg: summary.holdVarianceDeg,
+                failureCount: summary.failureCount,
+                missionCompleted: summary.missionCompleted,
+                alignmentPassed: summary.alignmentPassed,
+                alignmentFailureReason: summary.alignmentFailureReason,
+                calibrationProfileIdUsed: summary.calibrationProfileIdUsed,
+                thresholdSource: summary.thresholdSource,
+                fullRecalibrationTriggered:
+                    summary.fullRecalibrationTriggered,
+                currentRestCenter: summary.currentRestCenter,
+                currentAnchorHoldCenter: summary.currentAnchorHoldCenter,
+                currentRestToHoldDelta: summary.currentRestToHoldDelta,
+                sessionTargetHoldCenter: summary.sessionTargetHoldCenter,
+                sessionHoldMin: summary.sessionHoldMin,
+                sessionHoldMax: summary.sessionHoldMax,
+                csvPath: summary.csvPath,
+                summaryJsonPath: file.path,
+                targetHoldSec: summary.targetHoldSec,
+                baselineMaximumHoldSec: summary.baselineMaximumHoldSec,
+              )
+            : summary,
+      );
+    }
+    summaries.sort((a, b) => a.completedAt.compareTo(b.completedAt));
+    return summaries;
+  }
+
+  static Future<TrainingSessionSummary> appendSummary(
+    TrainingSessionSummary summary,
+  ) async {
+    final File file = await DibhDataPaths.sessionSummaryFile(
+      participantId: summary.userId,
+      studyDayIndex: summary.studyDayIndex,
+      trainingIndex: summary.trainingIndex,
+    );
+    final TrainingSessionSummary stored = TrainingSessionSummary(
+      userId: summary.userId,
+      displayName: summary.displayName,
+      sessionId: summary.sessionId,
+      day: summary.day,
+      studyDayIndex: summary.studyDayIndex,
+      trainingIndex: summary.trainingIndex,
+      completedAt: summary.completedAt,
+      bestHoldDurationSec: summary.bestHoldDurationSec,
+      holdRmsDeg: summary.holdRmsDeg,
+      holdVarianceDeg: summary.holdVarianceDeg,
+      failureCount: summary.failureCount,
+      missionCompleted: summary.missionCompleted,
+      alignmentPassed: summary.alignmentPassed,
+      alignmentFailureReason: summary.alignmentFailureReason,
+      calibrationProfileIdUsed: summary.calibrationProfileIdUsed,
+      thresholdSource: summary.thresholdSource,
+      fullRecalibrationTriggered: summary.fullRecalibrationTriggered,
+      currentRestCenter: summary.currentRestCenter,
+      currentAnchorHoldCenter: summary.currentAnchorHoldCenter,
+      currentRestToHoldDelta: summary.currentRestToHoldDelta,
+      sessionTargetHoldCenter: summary.sessionTargetHoldCenter,
+      sessionHoldMin: summary.sessionHoldMin,
+      sessionHoldMax: summary.sessionHoldMax,
+      csvPath: summary.csvPath,
+      summaryJsonPath: file.path,
+      targetHoldSec: summary.targetHoldSec,
+      baselineMaximumHoldSec: summary.baselineMaximumHoldSec,
+    );
+    await file.writeAsString(jsonEncode(stored.toJson()));
+    await DayTrainingService.registerCompletedTraining(
+      participantId: stored.userId,
+      studyDayIndex: stored.studyDayIndex,
+      trainingIndex: stored.trainingIndex,
+    );
+    return stored;
   }
 }
 
 class TrainingLogService {
   const TrainingLogService._();
 
-  static Future<List<TrainingSessionRecord>>
-  loadSessionsForCurrentUser() async {
-    final PersistedUserSession? currentUser =
-        await CurrentUserStore.loadCurrentUser();
+  static Future<List<TrainingSessionRecord>> loadSessionsForCurrentUser() async {
+    final PersistedUserSession? currentUser = await CurrentUserStore.loadCurrentUser();
     if (currentUser == null) return <TrainingSessionRecord>[];
-    return loadSessionsForUser(
-      currentUser.userInfo.participantId,
-      registeredAt: currentUser.registeredAt,
-    );
+    return loadSessionsForParticipant(currentUser.userInfo.participantId);
+  }
+
+  static Future<List<TrainingSessionRecord>> loadSessionsForParticipant(
+    String participantId,
+  ) async {
+    final ParticipantProfile? participant =
+        await ParticipantService.loadParticipantProfile(participantId);
+    final DateTime registeredAt =
+        participant?.studyStartDate ?? DateTime.now();
+    final List<TrainingSessionSummary> summaries =
+        await TrainingSessionStore.loadForUser(participantId);
+    return summaries
+        .map(
+          (TrainingSessionSummary summary) => TrainingSessionRecord.fromSummary(
+            summary: summary,
+            registeredAt: registeredAt,
+            summaryJsonPath: summary.summaryJsonPath,
+          ),
+        )
+        .toList();
   }
 
   static Future<List<TrainingSessionRecord>> loadSessionsForUser(
     String userId, {
     DateTime? registeredAt,
   }) async {
-    final List<TrainingSessionSummary> summaries =
-        await TrainingSessionStore.loadForUser(userId);
-    final String summaryJsonPath = await TrainingSessionStore.summaryFilePath();
-    DateTime? effectiveRegisteredAt = registeredAt;
-    if (effectiveRegisteredAt == null) {
-      final PersistedUserSession? currentUser =
-          await CurrentUserStore.loadCurrentUser();
-      if (currentUser != null && currentUser.userInfo.participantId == userId) {
-        effectiveRegisteredAt = currentUser.registeredAt;
-      }
-    }
-    effectiveRegisteredAt ??= summaries.isEmpty
-        ? DateTime.now()
-        : summaries
-              .map((TrainingSessionSummary summary) => summary.completedAt)
-              .reduce((DateTime a, DateTime b) => a.isBefore(b) ? a : b);
+    return loadSessionsForParticipant(userId);
+  }
 
-    return summaries
-        .map(
-          (TrainingSessionSummary summary) => TrainingSessionRecord.fromSummary(
-            summary: summary,
-            registeredAt: effectiveRegisteredAt!,
-            summaryJsonPath: summaryJsonPath,
-          ),
-        )
-        .toList();
+  static Future<List<TrainingSessionRecord>> loadSessionsForDay(
+    String participantId,
+    int studyDayIndex,
+  ) async {
+    final List<TrainingSessionRecord> sessions =
+        await loadSessionsForParticipant(participantId);
+    return sessions
+        .where((TrainingSessionRecord item) => item.studyDayIndex == studyDayIndex)
+        .toList()
+      ..sort((a, b) => a.trainingIndex.compareTo(b.trainingIndex));
+  }
+
+  static Future<void> saveTrainingSession(
+    TrainingSessionRecord record,
+    List<String> rawSamples,
+  ) async {
+    final TrainingSessionSummary summary = TrainingSessionSummary(
+      userId: record.participantId,
+      displayName: record.displayName,
+      sessionId: record.sessionId,
+      day: dayStamp(record.calendarDate),
+      studyDayIndex: record.studyDayIndex,
+      trainingIndex: record.trainingIndex,
+      completedAt: record.endTime ?? record.startTime ?? DateTime.now(),
+      bestHoldDurationSec: record.durationSec ?? 0.0,
+      holdRmsDeg: record.rms ?? 0.0,
+      holdVarianceDeg: record.variance ?? 0.0,
+      failureCount: record.failureCount ?? 0,
+      missionCompleted: true,
+      alignmentPassed: record.alignmentPassed,
+      alignmentFailureReason: record.alignmentFailureReason,
+      calibrationProfileIdUsed: record.calibrationProfileIdUsed,
+      thresholdSource: 'reused_shifted_profile',
+      fullRecalibrationTriggered: false,
+      currentRestCenter: null,
+      currentAnchorHoldCenter: null,
+      currentRestToHoldDelta: null,
+      sessionTargetHoldCenter: null,
+      sessionHoldMin: null,
+      sessionHoldMax: null,
+      csvPath: record.rawCsvPath,
+      summaryJsonPath: record.summaryJsonPath,
+      targetHoldSec: 0.0,
+      baselineMaximumHoldSec: 0.0,
+    );
+    await TrainingSessionStore.appendSummary(summary);
   }
 }
 
@@ -1711,6 +2656,29 @@ PredeterminedSetupResult buildSetupResultFromProfile(
   );
 }
 
+PredeterminedSetupResult buildSetupResultFromParticipantProfile(
+  ParticipantProfile profile,
+) {
+  final double ratio = profile.baselineMaxHoldMeanSec <= 0
+      ? 0.70
+      : (profile.targetHoldSec / profile.baselineMaxHoldMeanSec)
+            .clamp(0.05, 1.5)
+            .toDouble();
+  return PredeterminedSetupResult(
+    averageMaximumHoldSeconds: profile.baselineMaxHoldMeanSec,
+    targetHoldRatio: ratio,
+    targetHoldSeconds: profile.targetHoldSec,
+    hapticAmplitude: profile.preferredHapticAmplitude,
+    hapticPitchHz: profile.preferredHapticPitchHz,
+    hapticPulsePeriodMs: pulsePeriodMsFromPitchHz(
+      profile.preferredHapticPitchHz,
+    ),
+    fusionAxis: profile.preferredFusionAxis,
+    invertFusionSign: profile.preferredInvertFusionSign,
+    trials: const <MaximumHoldTrialResult>[],
+  );
+}
+
 SessionAlignmentProfile buildFullRecalibrationAlignmentProfile({
   required UserRegistration userInfo,
   required FullCalibrationProfile calibrationProfile,
@@ -1723,6 +2691,9 @@ SessionAlignmentProfile buildFullRecalibrationAlignmentProfile({
     userId: userInfo.participantId,
     sessionId: 'sess_${now.millisecondsSinceEpoch}',
     day: dayStamp(now),
+    studyDayIndex: calibrationProfile is DailyCalibrationProfile
+        ? calibrationProfile.studyDayIndex
+        : 1,
     trainingIndex: trainingIndex,
     alignmentTimestamp: now,
     currentRestCenter: calibrationProfile.fullCalibrationRestCenter,
@@ -2672,7 +3643,7 @@ class AppBootstrapGate extends StatefulWidget {
 
 class _AppBootstrapGateState extends State<AppBootstrapGate> {
   PersistedUserSession? _persistedUser;
-  FullCalibrationProfile? _profile;
+  ParticipantProfile? _participantProfile;
   bool _loading = true;
 
   @override
@@ -2684,16 +3655,16 @@ class _AppBootstrapGateState extends State<AppBootstrapGate> {
   Future<void> _loadAppEntryState() async {
     final PersistedUserSession? persistedUser =
         await CurrentUserStore.loadCurrentUser();
-    FullCalibrationProfile? profile;
+    ParticipantProfile? profile;
     if (persistedUser != null) {
-      profile = await CalibrationProfileStore.loadProfile(
+      profile = await ParticipantService.loadParticipantProfile(
         persistedUser.userInfo.participantId,
       );
     }
     if (!mounted) return;
     setState(() {
       _persistedUser = persistedUser;
-      _profile = profile;
+      _participantProfile = profile;
       _loading = false;
     });
   }
@@ -2706,7 +3677,7 @@ class _AppBootstrapGateState extends State<AppBootstrapGate> {
     if (_persistedUser == null) {
       return const UserRegistrationPage();
     }
-    if (_profile == null) {
+    if (_participantProfile == null || !_participantProfile!.hasBaselineSetup) {
       return PredeterminedSetupPage(userInfo: _persistedUser!.userInfo);
     }
     return MainAppShell(
@@ -2722,32 +3693,35 @@ const int defaultPracticePlanDays = 7;
 class AppDashboardSnapshot {
   final UserRegistration userInfo;
   final DateTime registeredAt;
-  final FullCalibrationProfile? calibrationProfile;
+  final ParticipantProfile? participantProfile;
+  final DailyCalibrationProfile? calibrationProfile;
   final List<TrainingSessionSummary> sessionSummaries;
   final List<SessionAlignmentProfile> alignmentHistory;
+  final List<DayTrainingRecord> dayTrainingRecords;
 
   const AppDashboardSnapshot({
     required this.userInfo,
     required this.registeredAt,
+    required this.participantProfile,
     required this.calibrationProfile,
     required this.sessionSummaries,
     required this.alignmentHistory,
+    required this.dayTrainingRecords,
   });
 
   String get todayKey => dayStamp(DateTime.now());
 
+  DayTrainingRecord? get todayDayRecord => dayTrainingRecords
+      .cast<DayTrainingRecord?>()
+      .firstWhere(
+        (DayTrainingRecord? record) => record?.calendarDate == todayKey,
+        orElse: () => null,
+      );
+
   int get studyDay {
-    final DateTime now = DateTime.now();
-    final DateTime registeredDate = DateTime(
-      registeredAt.year,
-      registeredAt.month,
-      registeredAt.day,
-    );
-    final DateTime today = DateTime(now.year, now.month, now.day);
-    return today
-            .difference(registeredDate)
-            .inDays
-            .clamp(0, defaultPracticePlanDays - 1) +
+    if (todayDayRecord != null) return todayDayRecord!.studyDayIndex;
+    if (dayTrainingRecords.isEmpty) return 1;
+    return dayTrainingRecords.map((DayTrainingRecord item) => item.studyDayIndex).reduce(max) +
         1;
   }
 
@@ -2762,6 +3736,7 @@ class AppDashboardSnapshot {
   List<TrainingSessionSummary> get todaySessions => sessionsForDay(todayKey);
 
   int get completedSessionsToday =>
+      todayDayRecord?.trainCount ??
       todaySessions.where((item) => item.missionCompleted).length;
 
   int get nextSessionIndex =>
@@ -2778,7 +3753,7 @@ class AppDashboardSnapshot {
 
   SessionAlignmentProfile? get todayLastAlignment {
     final List<SessionAlignmentProfile> matches = alignmentHistory
-        .where((item) => item.day == todayKey)
+        .where((item) => item.day == todayKey && item.userId == userInfo.participantId)
         .toList();
     if (matches.isEmpty) return null;
     matches.sort(
@@ -2787,27 +3762,10 @@ class AppDashboardSnapshot {
     return matches.last;
   }
 
-  bool get dailyCalibrationReady => todayLastAlignment?.alignmentPassed == true;
-
-  List<DayTrainingRecord> get dayRecords {
-    final Map<String, List<TrainingSessionSummary>> grouped =
-        <String, List<TrainingSessionSummary>>{};
-    for (final TrainingSessionSummary summary in sessionSummaries) {
-      grouped
-          .putIfAbsent(summary.day, () => <TrainingSessionSummary>[])
-          .add(summary);
-    }
-    final List<String> days = grouped.keys.toList()..sort();
-    return days
-        .map(
-          (String day) => DayTrainingRecord(
-            day: day,
-            sessions: grouped[day]!
-              ..sort((a, b) => a.trainingIndex.compareTo(b.trainingIndex)),
-          ),
-        )
-        .toList();
-  }
+  bool get dailyCalibrationReady =>
+      calibrationProfile != null &&
+      todayDayRecord?.activeDailyCalibrationProfileId ==
+          calibrationProfile!.calibrationProfileId;
 }
 
 class MainAppShell extends StatefulWidget {
@@ -2829,9 +3787,11 @@ class MainAppShell extends StatefulWidget {
 class _MainAppShellState extends State<MainAppShell> {
   int _selectedIndex = 0;
   bool _loading = true;
-  FullCalibrationProfile? _profile;
+  ParticipantProfile? _participantProfile;
+  DailyCalibrationProfile? _profile;
   List<TrainingSessionSummary> _summaries = <TrainingSessionSummary>[];
   List<SessionAlignmentProfile> _alignmentHistory = <SessionAlignmentProfile>[];
+  List<DayTrainingRecord> _dayTrainingRecords = <DayTrainingRecord>[];
 
   @override
   void initState() {
@@ -2841,26 +3801,36 @@ class _MainAppShellState extends State<MainAppShell> {
   }
 
   Future<void> _reloadDashboardData() async {
-    final FullCalibrationProfile? profile =
-        await CalibrationProfileStore.loadProfile(
+    final ParticipantProfile? participantProfile =
+        await ParticipantService.loadParticipantProfile(
           widget.userInfo.participantId,
         );
+    final List<DayTrainingRecord> dayTrainingRecords =
+        await DayTrainingService.loadRecordsForParticipant(
+          widget.userInfo.participantId,
+        );
+    final DayTrainingRecord? todayRecord = await DayTrainingService.getTodayRecord(
+      widget.userInfo.participantId,
+    );
+    final DailyCalibrationProfile? profile = todayRecord == null
+        ? null
+        : await CalibrationService.getActiveDailyCalibration(
+            widget.userInfo.participantId,
+            todayRecord.studyDayIndex,
+          );
     final List<TrainingSessionSummary> summaries =
         await TrainingSessionStore.loadForUser(widget.userInfo.participantId);
-    final List<SessionAlignmentProfile> allAlignment =
-        await CalibrationProfileStore.loadAlignmentHistory();
     final List<SessionAlignmentProfile> alignment =
-        allAlignment
-            .where((item) => item.userId == widget.userInfo.participantId)
-            .toList()
-          ..sort(
-            (a, b) => a.alignmentTimestamp.compareTo(b.alignmentTimestamp),
-          );
+        await CalibrationService.loadAlignmentHistory(
+          widget.userInfo.participantId,
+        );
     if (!mounted) return;
     setState(() {
+      _participantProfile = participantProfile;
       _profile = profile;
       _summaries = summaries;
       _alignmentHistory = alignment;
+      _dayTrainingRecords = dayTrainingRecords;
       _loading = false;
     });
   }
@@ -2868,29 +3838,60 @@ class _MainAppShellState extends State<MainAppShell> {
   AppDashboardSnapshot get _snapshot => AppDashboardSnapshot(
     userInfo: widget.userInfo,
     registeredAt: widget.registeredAt,
+    participantProfile: _participantProfile,
     calibrationProfile: _profile,
     sessionSummaries: _summaries,
     alignmentHistory: _alignmentHistory,
+    dayTrainingRecords: _dayTrainingRecords,
   );
 
+  PredeterminedSetupResult? _buildParticipantSetupResult() {
+    if (_participantProfile == null || !_participantProfile!.hasBaselineSetup) {
+      return null;
+    }
+    return buildSetupResultFromParticipantProfile(_participantProfile!);
+  }
+
   Future<void> _startNextSession() async {
-    if (_profile == null) {
+    final PredeterminedSetupResult? setupResult = _buildParticipantSetupResult();
+    if (setupResult == null) {
       await _reassessBaseline();
       return;
     }
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (BuildContext context) => SessionAlignmentPage(
-          userInfo: widget.userInfo,
-          calibrationProfile: _profile!,
-        ),
-      ),
+    final DayTrainingRecord todayRecord = await DayTrainingService.getOrCreateTodayRecord(
+      widget.userInfo.participantId,
     );
+    final DailyCalibrationProfile? dailyCalibration =
+        await CalibrationService.getActiveDailyCalibration(
+          widget.userInfo.participantId,
+          todayRecord.studyDayIndex,
+        );
+    if (!mounted) return;
+    if (dailyCalibration == null) {
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (BuildContext context) => CalibrationTimingPage(
+            userInfo: widget.userInfo,
+            setupResult: setupResult,
+          ),
+        ),
+      );
+    } else {
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (BuildContext context) => SessionAlignmentPage(
+            userInfo: widget.userInfo,
+            calibrationProfile: dailyCalibration,
+          ),
+        ),
+      );
+    }
     await _reloadDashboardData();
   }
 
   Future<void> _recalibrate() async {
-    if (_profile == null) {
+    final PredeterminedSetupResult? setupResult = _buildParticipantSetupResult();
+    if (setupResult == null) {
       await _reassessBaseline();
       return;
     }
@@ -2898,7 +3899,7 @@ class _MainAppShellState extends State<MainAppShell> {
       MaterialPageRoute<void>(
         builder: (BuildContext context) => CalibrationTimingPage(
           userInfo: widget.userInfo,
-          setupResult: buildSetupResultFromProfile(_profile!),
+          setupResult: setupResult,
         ),
       ),
     );
@@ -3288,7 +4289,7 @@ class TrainScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bool hasProfile = snapshot.calibrationProfile != null;
+    final bool hasProfile = snapshot.participantProfile?.hasBaselineSetup == true;
     final SessionAlignmentProfile? todayAlignment = snapshot.todayLastAlignment;
 
     return Scaffold(
@@ -3307,14 +4308,14 @@ class TrainScreen extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      hasProfile
+                      snapshot.calibrationProfile != null
                           ? 'Active profile: ${snapshot.calibrationProfile!.calibrationProfileId}'
-                          : 'No active calibration profile yet.',
+                          : 'No daily calibration profile for today yet.',
                     ),
                     const SizedBox(height: 8),
                     Text(
                       hasProfile
-                          ? 'Target hold: ${snapshot.calibrationProfile!.targetHoldSec.toStringAsFixed(2)} s'
+                          ? 'Target hold: ${snapshot.participantProfile!.targetHoldSec.toStringAsFixed(2)} s'
                           : 'Complete baseline assessment and full calibration first.',
                     ),
                     const SizedBox(height: 8),
@@ -3792,9 +4793,9 @@ class _ProgressTodaySummaryCard extends StatelessWidget {
               Expanded(
                 child: MetricTile(
                   label: 'Target hold duration',
-                  value: snapshot.calibrationProfile == null
+                  value: snapshot.participantProfile == null
                       ? '--'
-                      : '${snapshot.calibrationProfile!.targetHoldSec.toStringAsFixed(2)} s',
+                      : '${snapshot.participantProfile!.targetHoldSec.toStringAsFixed(2)} s',
                   subtitle: 'Baseline target',
                 ),
               ),
@@ -4380,7 +5381,8 @@ class SettingsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final FullCalibrationProfile? profile = snapshot.calibrationProfile;
+    final ParticipantProfile? participant = snapshot.participantProfile;
+    final DailyCalibrationProfile? profile = snapshot.calibrationProfile;
 
     return Scaffold(
       appBar: AppBar(title: const Text('Settings')),
@@ -4400,11 +5402,11 @@ class SettingsScreen extends StatelessWidget {
                     Text('Participant ID: ${snapshot.userInfo.participantId}'),
                     const SizedBox(height: 6),
                     Text(
-                      'Current target hold: ${profile?.targetHoldSec.toStringAsFixed(2) ?? '--'} s',
+                      'Current target hold: ${participant?.targetHoldSec.toStringAsFixed(2) ?? '--'} s',
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      'Baseline maximum hold mean: ${profile?.baselineMaxHoldMeanSec.toStringAsFixed(2) ?? '--'} s',
+                      'Baseline maximum hold mean: ${participant?.baselineMaxHoldMeanSec.toStringAsFixed(2) ?? '--'} s',
                     ),
                     const SizedBox(height: 6),
                     Text(
@@ -4489,17 +5491,21 @@ class _UserRegistrationPageState extends State<UserRegistrationPage> {
       name: name,
       participantId: participantId,
     );
+    final ParticipantProfile participantProfile =
+        await ParticipantService.createParticipantProfile(participantId, name);
     await persistCurrentUserSession(
-      userInfo: userInfo,
-      fallbackRegisteredAt: DateTime.now(),
+      userInfo: UserRegistration(
+        name: participantProfile.displayName,
+        participantId: participantProfile.participantId,
+      ),
+      fallbackRegisteredAt: participantProfile.studyStartDate,
     );
+    await ParticipantService.setCurrentParticipant(participantId);
     final PersistedUserSession? persistedSession =
         await CurrentUserStore.loadCurrentUser();
-    final FullCalibrationProfile? existingProfile =
-        await CalibrationProfileStore.loadProfile(participantId);
     if (!mounted) return;
 
-    if (existingProfile == null) {
+    if (!participantProfile.hasBaselineSetup) {
       Navigator.of(context).pushReplacement(
         MaterialPageRoute<void>(
           builder: (BuildContext context) =>
@@ -5125,7 +6131,7 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
     );
   }
 
-  void _goToFullCalibrationPage() {
+  Future<void> _goToFullCalibrationPage() async {
     if (!_isSetupConfirmed) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -5140,6 +6146,28 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
     final PredeterminedSetupResult? result = _buildSetupResult();
     if (result == null) return;
 
+    final ParticipantProfile baseProfile =
+        await ParticipantService.createParticipantProfile(
+          widget.userInfo.participantId,
+          widget.userInfo.name,
+        );
+    await ParticipantService.saveParticipantProfile(
+      baseProfile.copyWith(
+        displayName: widget.userInfo.name,
+        baselineMaxHoldMeanSec: result.averageMaximumHoldSeconds,
+        targetHoldSec: result.targetHoldSeconds,
+        preferredHapticAmplitude: result.hapticAmplitude,
+        preferredHapticPitchHz: result.hapticPitchHz,
+        preferredFusionAxis: result.fusionAxis,
+        preferredInvertFusionSign: result.invertFusionSign,
+      ),
+    );
+    await persistCurrentUserSession(
+      userInfo: widget.userInfo,
+      fallbackRegisteredAt: baseProfile.studyStartDate,
+    );
+
+    if (!mounted) return;
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (BuildContext context) => CalibrationTimingPage(
@@ -6734,6 +7762,7 @@ class _SessionAlignmentPageState extends State<SessionAlignmentPage> {
   int _restSeconds = 4;
   int _anchorSeconds = 6;
   int? _trainingIndex;
+  DayTrainingRecord? _dayRecord;
   DateTime? _stageStartedAt;
   SessionAlignmentProfile? _alignmentProfile;
   HoldCalibrationResult? _sessionCalibrationResult;
@@ -6767,12 +7796,18 @@ class _SessionAlignmentPageState extends State<SessionAlignmentPage> {
       _tracker.signedAngleDeg(widget.calibrationProfile.invertFusionSign);
 
   Future<void> _prepareTrainingIndex() async {
-    final int trainingIndex = await CalibrationProfileStore.nextTrainingIndex(
-      userId: widget.userInfo.participantId,
-      day: dayStamp(DateTime.now()),
+    final DayTrainingRecord dayRecord = await DayTrainingService.getOrCreateTodayRecord(
+      widget.userInfo.participantId,
+    );
+    final int trainingIndex = await DayTrainingService.getNextTrainingIndex(
+      widget.userInfo.participantId,
+      dayRecord.studyDayIndex,
     );
     if (!mounted) return;
-    setState(() => _trainingIndex = trainingIndex);
+    setState(() {
+      _dayRecord = dayRecord;
+      _trainingIndex = trainingIndex;
+    });
   }
 
   int _parsePositiveInt(TextEditingController controller, String label) {
@@ -6931,6 +7966,11 @@ class _SessionAlignmentPageState extends State<SessionAlignmentPage> {
   Future<void> _evaluateAlignment() async {
     await _stopSensors();
     final DateTime alignmentTimestamp = DateTime.now();
+    final DayTrainingRecord dayRecord =
+        _dayRecord ??
+        await DayTrainingService.getOrCreateTodayRecord(
+          widget.userInfo.participantId,
+        );
     final int trainingIndex = _trainingIndex ?? 1;
     final int failureOrdinal = _failedAlignmentAttempts + 1;
 
@@ -6945,7 +7985,8 @@ class _SessionAlignmentPageState extends State<SessionAlignmentPage> {
       calibrationProfile: widget.calibrationProfile,
       userId: widget.userInfo.participantId,
       sessionId: _sessionId,
-      day: dayStamp(alignmentTimestamp),
+      day: dayRecord.calendarDate,
+      studyDayIndex: dayRecord.studyDayIndex,
       trainingIndex: trainingIndex,
       alignmentTimestamp: alignmentTimestamp,
       restSamplesDeg: List<double>.from(_restSamplesDeg),
@@ -8596,8 +9637,10 @@ class _RecorderPageState extends State<RecorderPage> {
         : varianceOf(_holdAngleSamples);
     return TrainingSessionSummary(
       userId: widget.userInfo.participantId,
+      displayName: widget.userInfo.name,
       sessionId: widget.alignmentProfile.sessionId,
       day: widget.alignmentProfile.day,
+      studyDayIndex: widget.alignmentProfile.studyDayIndex,
       trainingIndex: widget.alignmentProfile.trainingIndex,
       completedAt: DateTime.now(),
       bestHoldDurationSec: _bestHoldElapsedMs / 1000.0,
@@ -8619,6 +9662,7 @@ class _RecorderPageState extends State<RecorderPage> {
       sessionHoldMin: widget.alignmentProfile.sessionHoldMin,
       sessionHoldMax: widget.alignmentProfile.sessionHoldMax,
       csvPath: savedPath,
+      summaryJsonPath: '',
       targetHoldSec: widget.setupResult.targetHoldSeconds,
       baselineMaximumHoldSec: widget.setupResult.averageMaximumHoldSeconds,
     );
@@ -8919,7 +9963,8 @@ class _RecorderPageState extends State<RecorderPage> {
     final TrainingSessionSummary summary = _buildSessionSummary(
       savedPath: savedPath,
     );
-    await TrainingSessionStore.appendSummary(summary);
+    final TrainingSessionSummary storedSummary =
+        await TrainingSessionStore.appendSummary(summary);
     _lastCsvPath = savedPath;
 
     if (!mounted) return;
@@ -8929,7 +9974,10 @@ class _RecorderPageState extends State<RecorderPage> {
     Navigator.of(context).pushReplacement(
       MaterialPageRoute<void>(
         builder: (BuildContext context) =>
-            SessionSummaryScreen(userInfo: widget.userInfo, summary: summary),
+            SessionSummaryScreen(
+              userInfo: widget.userInfo,
+              summary: storedSummary,
+            ),
       ),
     );
   }

@@ -13,7 +13,8 @@ TrainingSessionRecord _record({
   final DateTime timestamp = start ?? DateTime(2026, 5, day, 9, session * 10);
   return TrainingSessionRecord(
     sessionId: id,
-    userId: 'user-1',
+    participantId: 'user-1',
+    displayName: 'User 1',
     calendarDate: DateTime(2026, 5, day),
     studyDayIndex: day,
     trainingIndex: session,
@@ -24,6 +25,7 @@ TrainingSessionRecord _record({
     variance: variance,
     failureCount: 0,
     alignmentPassed: true,
+    alignmentFailureReason: '',
     calibrationProfileIdUsed: 'profile-1',
     rawCsvPath: '/tmp/$id.csv',
     summaryJsonPath: '/tmp/summary.json',
