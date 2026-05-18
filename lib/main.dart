@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
 import 'package:audioplayers/audioplayers.dart';
+import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -19,6 +21,8 @@ enum BreathPhase { idle, inhaling, holding, exhaling }
 
 enum CalibrationStage { idle, inhale, hold, exhale, complete }
 
+enum SessionAlignmentStage { idle, rest, anchorHold, evaluating, complete }
+
 const int defaultHoldStableRequiredMs = 350;
 const int defaultHoldReentryStableRequiredMs = 120;
 const double defaultHoldEntryVelocityThresholdDegS = 8.0;
@@ -29,6 +33,8 @@ const int defaultMaximumHoldStableRequiredMs = 350;
 const int defaultMaximumHoldExitRequiredMs = 260;
 const double defaultMaximumHoldEntryVelocityThresholdDegS = 7.0;
 const double defaultMaximumHoldCandidateVarianceThresholdDeg = 1.7;
+const double defaultMaximumHoldDirectionalExitDeltaDeg = 1.2;
+const double defaultMaximumHoldDirectionalExitVelocityThresholdDegS = 0.8;
 const double defaultMaximumHoldBandToleranceFloorDeg = 4.5;
 const double defaultMaximumHoldBandToleranceVarianceMultiplier = 4.5;
 const double defaultMaximumHoldBandToleranceOffsetDeg = 2.0;
@@ -52,6 +58,13 @@ double stdDevOf(List<double> values) {
       values.map((value) => pow(value - mean, 2)).reduce((a, b) => a + b) /
       values.length;
   return sqrt(variance);
+}
+
+double varianceOf(List<double> values) {
+  if (values.length < 2) return 0.0;
+  final double mean = meanOf(values);
+  return values.map((value) => pow(value - mean, 2)).reduce((a, b) => a + b) /
+      values.length;
 }
 
 double parsePositiveDouble(String value) {
@@ -130,10 +143,424 @@ class UserRegistration {
   const UserRegistration({required this.name, required this.participantId});
 }
 
+class PersistedUserSession {
+  final UserRegistration userInfo;
+  final DateTime registeredAt;
+
+  const PersistedUserSession({
+    required this.userInfo,
+    required this.registeredAt,
+  });
+
+  Map<String, Object> toJson() {
+    return <String, Object>{
+      'name': userInfo.name,
+      'participantId': userInfo.participantId,
+      'registeredAt': registeredAt.toIso8601String(),
+    };
+  }
+
+  factory PersistedUserSession.fromJson(Map<String, dynamic> json) {
+    return PersistedUserSession(
+      userInfo: UserRegistration(
+        name: json['name'] as String,
+        participantId: json['participantId'] as String,
+      ),
+      registeredAt: DateTime.parse(json['registeredAt'] as String),
+    );
+  }
+}
+
 class MaximumHoldTrialResult {
   final double durationSeconds;
 
   const MaximumHoldTrialResult({required this.durationSeconds});
+}
+
+class TrainingSessionSummary {
+  final String userId;
+  final String sessionId;
+  final String day;
+  final int trainingIndex;
+  final DateTime completedAt;
+  final double bestHoldDurationSec;
+  final double holdRmsDeg;
+  final double holdVarianceDeg;
+  final int failureCount;
+  final bool missionCompleted;
+  final bool alignmentPassed;
+  final String alignmentFailureReason;
+  final String calibrationProfileIdUsed;
+  final String thresholdSource;
+  final bool fullRecalibrationTriggered;
+  final double? currentRestCenter;
+  final double? currentAnchorHoldCenter;
+  final double? currentRestToHoldDelta;
+  final double? sessionTargetHoldCenter;
+  final double? sessionHoldMin;
+  final double? sessionHoldMax;
+  final String csvPath;
+  final double targetHoldSec;
+  final double baselineMaximumHoldSec;
+
+  const TrainingSessionSummary({
+    required this.userId,
+    required this.sessionId,
+    required this.day,
+    required this.trainingIndex,
+    required this.completedAt,
+    required this.bestHoldDurationSec,
+    required this.holdRmsDeg,
+    required this.holdVarianceDeg,
+    required this.failureCount,
+    required this.missionCompleted,
+    required this.alignmentPassed,
+    required this.alignmentFailureReason,
+    required this.calibrationProfileIdUsed,
+    required this.thresholdSource,
+    required this.fullRecalibrationTriggered,
+    required this.currentRestCenter,
+    required this.currentAnchorHoldCenter,
+    required this.currentRestToHoldDelta,
+    required this.sessionTargetHoldCenter,
+    required this.sessionHoldMin,
+    required this.sessionHoldMax,
+    required this.csvPath,
+    required this.targetHoldSec,
+    required this.baselineMaximumHoldSec,
+  });
+
+  String get sessionStatus => missionCompleted ? 'completed' : 'incomplete';
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'userId': userId,
+      'sessionId': sessionId,
+      'day': day,
+      'trainingIndex': trainingIndex,
+      'completedAt': completedAt.toIso8601String(),
+      'bestHoldDurationSec': bestHoldDurationSec,
+      'holdRmsDeg': holdRmsDeg,
+      'holdVarianceDeg': holdVarianceDeg,
+      'failureCount': failureCount,
+      'missionCompleted': missionCompleted,
+      'alignmentPassed': alignmentPassed,
+      'alignmentFailureReason': alignmentFailureReason,
+      'calibrationProfileIdUsed': calibrationProfileIdUsed,
+      'thresholdSource': thresholdSource,
+      'fullRecalibrationTriggered': fullRecalibrationTriggered,
+      'currentRestCenter': currentRestCenter,
+      'currentAnchorHoldCenter': currentAnchorHoldCenter,
+      'currentRestToHoldDelta': currentRestToHoldDelta,
+      'sessionTargetHoldCenter': sessionTargetHoldCenter,
+      'sessionHoldMin': sessionHoldMin,
+      'sessionHoldMax': sessionHoldMax,
+      'csvPath': csvPath,
+      'targetHoldSec': targetHoldSec,
+      'baselineMaximumHoldSec': baselineMaximumHoldSec,
+    };
+  }
+
+  factory TrainingSessionSummary.fromJson(Map<String, dynamic> json) {
+    return TrainingSessionSummary(
+      userId: json['userId'] as String,
+      sessionId: json['sessionId'] as String,
+      day: json['day'] as String,
+      trainingIndex: json['trainingIndex'] as int,
+      completedAt: DateTime.parse(json['completedAt'] as String),
+      bestHoldDurationSec: (json['bestHoldDurationSec'] as num).toDouble(),
+      holdRmsDeg: (json['holdRmsDeg'] as num).toDouble(),
+      holdVarianceDeg: (json['holdVarianceDeg'] as num).toDouble(),
+      failureCount: json['failureCount'] as int,
+      missionCompleted: json['missionCompleted'] as bool,
+      alignmentPassed: json['alignmentPassed'] as bool,
+      alignmentFailureReason: json['alignmentFailureReason'] as String,
+      calibrationProfileIdUsed: json['calibrationProfileIdUsed'] as String,
+      thresholdSource: json['thresholdSource'] as String,
+      fullRecalibrationTriggered:
+          json['fullRecalibrationTriggered'] as bool? ?? false,
+      currentRestCenter: (json['currentRestCenter'] as num?)?.toDouble(),
+      currentAnchorHoldCenter: (json['currentAnchorHoldCenter'] as num?)
+          ?.toDouble(),
+      currentRestToHoldDelta: (json['currentRestToHoldDelta'] as num?)
+          ?.toDouble(),
+      sessionTargetHoldCenter: (json['sessionTargetHoldCenter'] as num?)
+          ?.toDouble(),
+      sessionHoldMin: (json['sessionHoldMin'] as num?)?.toDouble(),
+      sessionHoldMax: (json['sessionHoldMax'] as num?)?.toDouble(),
+      csvPath: json['csvPath'] as String? ?? '',
+      targetHoldSec: (json['targetHoldSec'] as num).toDouble(),
+      baselineMaximumHoldSec: (json['baselineMaximumHoldSec'] as num)
+          .toDouble(),
+    );
+  }
+}
+
+class DayTrainingRecord {
+  final String day;
+  final List<TrainingSessionSummary> sessions;
+
+  const DayTrainingRecord({required this.day, required this.sessions});
+
+  double get averageHoldDurationSec => sessions.isEmpty
+      ? 0.0
+      : meanOf(sessions.map((e) => e.bestHoldDurationSec).toList());
+
+  double get averageRmsDeg => sessions.isEmpty
+      ? 0.0
+      : meanOf(sessions.map((e) => e.holdRmsDeg).toList());
+
+  int get totalFailureCount => sessions.fold(
+    0,
+    (int sum, TrainingSessionSummary item) => sum + item.failureCount,
+  );
+}
+
+class TrainingSessionRecord {
+  final String sessionId;
+  final String userId;
+  final DateTime calendarDate;
+  final int studyDayIndex;
+  final int trainingIndex;
+  final DateTime? startTime;
+  final DateTime? endTime;
+  final double? durationSec;
+  final double? rms;
+  final double? variance;
+  final int? failureCount;
+  final bool alignmentPassed;
+  final String calibrationProfileIdUsed;
+  final String rawCsvPath;
+  final String summaryJsonPath;
+
+  const TrainingSessionRecord({
+    required this.sessionId,
+    required this.userId,
+    required this.calendarDate,
+    required this.studyDayIndex,
+    required this.trainingIndex,
+    required this.startTime,
+    required this.endTime,
+    required this.durationSec,
+    required this.rms,
+    required this.variance,
+    required this.failureCount,
+    required this.alignmentPassed,
+    required this.calibrationProfileIdUsed,
+    required this.rawCsvPath,
+    required this.summaryJsonPath,
+  });
+
+  String get label => 'D$studyDayIndex-S$trainingIndex';
+
+  bool get isCompletedValid =>
+      durationSec != null &&
+      trainingIndex > 0 &&
+      studyDayIndex > 0 &&
+      durationSec!.isFinite;
+
+  factory TrainingSessionRecord.fromSummary({
+    required TrainingSessionSummary summary,
+    required DateTime registeredAt,
+    required String summaryJsonPath,
+  }) {
+    final DateTime fallbackDate = DateTime(
+      summary.completedAt.year,
+      summary.completedAt.month,
+      summary.completedAt.day,
+    );
+    final DateTime parsedCalendarDate = DateTime.tryParse(summary.day) != null
+        ? DateTime.parse(summary.day)
+        : fallbackDate;
+    final DateTime normalizedCalendarDate = DateTime(
+      parsedCalendarDate.year,
+      parsedCalendarDate.month,
+      parsedCalendarDate.day,
+    );
+    final DateTime normalizedRegisteredDate = DateTime(
+      registeredAt.year,
+      registeredAt.month,
+      registeredAt.day,
+    );
+    final int studyDayIndex = max(
+      1,
+      normalizedCalendarDate.difference(normalizedRegisteredDate).inDays + 1,
+    );
+    return TrainingSessionRecord(
+      sessionId: summary.sessionId,
+      userId: summary.userId,
+      calendarDate: normalizedCalendarDate,
+      studyDayIndex: studyDayIndex,
+      trainingIndex: summary.trainingIndex,
+      startTime: summary.completedAt,
+      endTime: summary.completedAt,
+      durationSec: summary.bestHoldDurationSec.isFinite
+          ? summary.bestHoldDurationSec
+          : null,
+      rms: summary.holdRmsDeg.isFinite ? summary.holdRmsDeg : null,
+      variance: summary.holdVarianceDeg.isFinite
+          ? summary.holdVarianceDeg
+          : null,
+      failureCount: summary.failureCount,
+      alignmentPassed: summary.alignmentPassed,
+      calibrationProfileIdUsed: summary.calibrationProfileIdUsed,
+      rawCsvPath: summary.csvPath,
+      summaryJsonPath: summaryJsonPath,
+    );
+  }
+}
+
+class SessionDeltaPoint {
+  final String label;
+  final int studyDayIndex;
+  final int trainingIndex;
+  final double? durationPctChange;
+  final double? variancePctChange;
+  final double? rmsPctChange;
+
+  const SessionDeltaPoint({
+    required this.label,
+    required this.studyDayIndex,
+    required this.trainingIndex,
+    required this.durationPctChange,
+    required this.variancePctChange,
+    required this.rmsPctChange,
+  });
+}
+
+class SessionAggregatePoint {
+  final int trainingIndex;
+  final double? meanDuration;
+  final double? sdDuration;
+  final double? meanVariance;
+  final double? sdVariance;
+  final double? meanRms;
+  final double? sdRms;
+  final int count;
+
+  const SessionAggregatePoint({
+    required this.trainingIndex,
+    required this.meanDuration,
+    required this.sdDuration,
+    required this.meanVariance,
+    required this.sdVariance,
+    required this.meanRms,
+    required this.sdRms,
+    required this.count,
+  });
+}
+
+double? mean(List<double> values) {
+  if (values.isEmpty) return null;
+  return values.reduce((double a, double b) => a + b) / values.length;
+}
+
+double? sampleSd(List<double> values) {
+  if (values.length < 2) return null;
+  final double? center = mean(values);
+  if (center == null) return null;
+  final double sumSquares = values.fold<double>(
+    0.0,
+    (double sum, double value) => sum + pow(value - center, 2).toDouble(),
+  );
+  return sqrt(sumSquares / (values.length - 1));
+}
+
+double? safePctChange(double? previous, double? current) {
+  if (previous == null || current == null || previous == 0) return null;
+  return ((current - previous) / previous) * 100.0;
+}
+
+List<TrainingSessionRecord> getSortedCompletedSessions(
+  List<TrainingSessionRecord> records,
+) {
+  final List<TrainingSessionRecord> completed = records
+      .where((TrainingSessionRecord record) => record.isCompletedValid)
+      .toList();
+  completed.sort((TrainingSessionRecord a, TrainingSessionRecord b) {
+    final int dayCompare = a.studyDayIndex.compareTo(b.studyDayIndex);
+    if (dayCompare != 0) return dayCompare;
+    final int trainingCompare = a.trainingIndex.compareTo(b.trainingIndex);
+    if (trainingCompare != 0) return trainingCompare;
+    final DateTime aTime = a.startTime ?? a.endTime ?? a.calendarDate;
+    final DateTime bTime = b.startTime ?? b.endTime ?? b.calendarDate;
+    return aTime.compareTo(bTime);
+  });
+  return completed;
+}
+
+List<SessionDeltaPoint> buildConsecutiveSessionTrend(
+  List<TrainingSessionRecord> records,
+) {
+  final List<TrainingSessionRecord> sorted = getSortedCompletedSessions(
+    records,
+  );
+  if (sorted.length < 2) return <SessionDeltaPoint>[];
+
+  final List<SessionDeltaPoint> deltas = <SessionDeltaPoint>[];
+  for (int index = 1; index < sorted.length; index += 1) {
+    final TrainingSessionRecord previous = sorted[index - 1];
+    final TrainingSessionRecord current = sorted[index];
+    deltas.add(
+      SessionDeltaPoint(
+        label: current.label,
+        studyDayIndex: current.studyDayIndex,
+        trainingIndex: current.trainingIndex,
+        durationPctChange: safePctChange(
+          previous.durationSec,
+          current.durationSec,
+        ),
+        variancePctChange: safePctChange(previous.variance, current.variance),
+        rmsPctChange: safePctChange(previous.rms, current.rms),
+      ),
+    );
+  }
+  return deltas;
+}
+
+List<SessionAggregatePoint> buildPerSessionIndexTrend(
+  List<TrainingSessionRecord> records,
+) {
+  final List<TrainingSessionRecord> sorted = getSortedCompletedSessions(
+    records,
+  );
+  if (sorted.isEmpty) return <SessionAggregatePoint>[];
+
+  final Map<int, List<TrainingSessionRecord>> grouped =
+      <int, List<TrainingSessionRecord>>{};
+  for (final TrainingSessionRecord record in sorted) {
+    grouped
+        .putIfAbsent(record.trainingIndex, () => <TrainingSessionRecord>[])
+        .add(record);
+  }
+
+  final List<int> sessionIndices = grouped.keys.toList()..sort();
+  return sessionIndices.map((int trainingIndex) {
+    final List<TrainingSessionRecord> bucket = grouped[trainingIndex]!;
+    final List<double> durations = bucket
+        .map((TrainingSessionRecord record) => record.durationSec)
+        .whereType<double>()
+        .toList();
+    final List<double> variances = bucket
+        .map((TrainingSessionRecord record) => record.variance)
+        .whereType<double>()
+        .toList();
+    final List<double> rmsValues = bucket
+        .map((TrainingSessionRecord record) => record.rms)
+        .whereType<double>()
+        .toList();
+
+    return SessionAggregatePoint(
+      trainingIndex: trainingIndex,
+      meanDuration: mean(durations),
+      sdDuration: sampleSd(durations),
+      meanVariance: mean(variances),
+      sdVariance: sampleSd(variances),
+      meanRms: mean(rmsValues),
+      sdRms: sampleSd(rmsValues),
+      count: bucket.length,
+    );
+  }).toList();
 }
 
 class MaximumHoldThresholdSettings {
@@ -141,6 +568,8 @@ class MaximumHoldThresholdSettings {
   final int holdExitRequiredMs;
   final double holdEntryVelocityThresholdDegS;
   final double candidateVarianceThresholdDeg;
+  final double directionalExitDeltaDeg;
+  final double directionalExitVelocityThresholdDegS;
   final double bandToleranceFloorDeg;
   final double bandToleranceVarianceMultiplier;
   final double bandToleranceOffsetDeg;
@@ -153,6 +582,8 @@ class MaximumHoldThresholdSettings {
     required this.holdExitRequiredMs,
     required this.holdEntryVelocityThresholdDegS,
     required this.candidateVarianceThresholdDeg,
+    required this.directionalExitDeltaDeg,
+    required this.directionalExitVelocityThresholdDegS,
     required this.bandToleranceFloorDeg,
     required this.bandToleranceVarianceMultiplier,
     required this.bandToleranceOffsetDeg,
@@ -169,6 +600,9 @@ class MaximumHoldThresholdSettings {
           defaultMaximumHoldEntryVelocityThresholdDegS,
       candidateVarianceThresholdDeg:
           defaultMaximumHoldCandidateVarianceThresholdDeg,
+      directionalExitDeltaDeg: defaultMaximumHoldDirectionalExitDeltaDeg,
+      directionalExitVelocityThresholdDegS:
+          defaultMaximumHoldDirectionalExitVelocityThresholdDegS,
       bandToleranceFloorDeg: defaultMaximumHoldBandToleranceFloorDeg,
       bandToleranceVarianceMultiplier:
           defaultMaximumHoldBandToleranceVarianceMultiplier,
@@ -332,6 +766,1044 @@ class HoldCalibrationResult {
       trials: trials ?? this.trials,
     );
   }
+}
+
+class FullCalibrationProfile {
+  final String userId;
+  final String calibrationProfileId;
+  final DateTime createdAt;
+  final double baselineMaxHoldMeanSec;
+  final double targetHoldSec;
+  final double fullCalibrationRestCenter;
+  final double fullCalibrationHoldCenter;
+  final double restToHoldDelta;
+  final double holdBandHalfWidth;
+  final double holdMinRelative;
+  final double holdMaxRelative;
+  final double stabilityRmsThreshold;
+  final double stabilityVarianceThreshold;
+  final double entryVelocityThreshold;
+  final double exitVelocityThreshold;
+  final int dropoutGraceMs;
+  final double samplingRateHz;
+  final String signalQualitySummary;
+  final String fusionAxis;
+  final bool invertFusionSign;
+  final double holdEntryPaddingDeg;
+  final double holdExitPaddingDeg;
+  final double holdExitVarianceMultiplier;
+  final int holdStableRequiredMs;
+  final int holdReentryStableRequiredMs;
+  final int preferredHapticAmplitude;
+  final double preferredHapticPitchHz;
+
+  const FullCalibrationProfile({
+    required this.userId,
+    required this.calibrationProfileId,
+    required this.createdAt,
+    required this.baselineMaxHoldMeanSec,
+    required this.targetHoldSec,
+    required this.fullCalibrationRestCenter,
+    required this.fullCalibrationHoldCenter,
+    required this.restToHoldDelta,
+    required this.holdBandHalfWidth,
+    required this.holdMinRelative,
+    required this.holdMaxRelative,
+    required this.stabilityRmsThreshold,
+    required this.stabilityVarianceThreshold,
+    required this.entryVelocityThreshold,
+    required this.exitVelocityThreshold,
+    required this.dropoutGraceMs,
+    required this.samplingRateHz,
+    required this.signalQualitySummary,
+    required this.fusionAxis,
+    required this.invertFusionSign,
+    required this.holdEntryPaddingDeg,
+    required this.holdExitPaddingDeg,
+    required this.holdExitVarianceMultiplier,
+    required this.holdStableRequiredMs,
+    required this.holdReentryStableRequiredMs,
+    required this.preferredHapticAmplitude,
+    required this.preferredHapticPitchHz,
+  });
+
+  Map<String, Object> toJson() {
+    return <String, Object>{
+      'userId': userId,
+      'calibrationProfileId': calibrationProfileId,
+      'createdAt': createdAt.toIso8601String(),
+      'baselineMaxHoldMeanSec': baselineMaxHoldMeanSec,
+      'targetHoldSec': targetHoldSec,
+      'fullCalibrationRestCenter': fullCalibrationRestCenter,
+      'fullCalibrationHoldCenter': fullCalibrationHoldCenter,
+      'restToHoldDelta': restToHoldDelta,
+      'holdBandHalfWidth': holdBandHalfWidth,
+      'holdMinRelative': holdMinRelative,
+      'holdMaxRelative': holdMaxRelative,
+      'stabilityRmsThreshold': stabilityRmsThreshold,
+      'stabilityVarianceThreshold': stabilityVarianceThreshold,
+      'entryVelocityThreshold': entryVelocityThreshold,
+      'exitVelocityThreshold': exitVelocityThreshold,
+      'dropoutGraceMs': dropoutGraceMs,
+      'samplingRateHz': samplingRateHz,
+      'signalQualitySummary': signalQualitySummary,
+      'fusionAxis': fusionAxis,
+      'invertFusionSign': invertFusionSign,
+      'holdEntryPaddingDeg': holdEntryPaddingDeg,
+      'holdExitPaddingDeg': holdExitPaddingDeg,
+      'holdExitVarianceMultiplier': holdExitVarianceMultiplier,
+      'holdStableRequiredMs': holdStableRequiredMs,
+      'holdReentryStableRequiredMs': holdReentryStableRequiredMs,
+      'preferredHapticAmplitude': preferredHapticAmplitude,
+      'preferredHapticPitchHz': preferredHapticPitchHz,
+    };
+  }
+
+  factory FullCalibrationProfile.fromJson(Map<String, dynamic> json) {
+    return FullCalibrationProfile(
+      userId: json['userId'] as String,
+      calibrationProfileId: json['calibrationProfileId'] as String,
+      createdAt: DateTime.parse(json['createdAt'] as String),
+      baselineMaxHoldMeanSec: (json['baselineMaxHoldMeanSec'] as num)
+          .toDouble(),
+      targetHoldSec: (json['targetHoldSec'] as num).toDouble(),
+      fullCalibrationRestCenter: (json['fullCalibrationRestCenter'] as num)
+          .toDouble(),
+      fullCalibrationHoldCenter: (json['fullCalibrationHoldCenter'] as num)
+          .toDouble(),
+      restToHoldDelta: (json['restToHoldDelta'] as num).toDouble(),
+      holdBandHalfWidth: (json['holdBandHalfWidth'] as num).toDouble(),
+      holdMinRelative: (json['holdMinRelative'] as num).toDouble(),
+      holdMaxRelative: (json['holdMaxRelative'] as num).toDouble(),
+      stabilityRmsThreshold: (json['stabilityRmsThreshold'] as num).toDouble(),
+      stabilityVarianceThreshold: (json['stabilityVarianceThreshold'] as num)
+          .toDouble(),
+      entryVelocityThreshold: (json['entryVelocityThreshold'] as num)
+          .toDouble(),
+      exitVelocityThreshold: (json['exitVelocityThreshold'] as num).toDouble(),
+      dropoutGraceMs: json['dropoutGraceMs'] as int,
+      samplingRateHz: (json['samplingRateHz'] as num).toDouble(),
+      signalQualitySummary: json['signalQualitySummary'] as String,
+      fusionAxis: json['fusionAxis'] as String? ?? 'X',
+      invertFusionSign: json['invertFusionSign'] as bool? ?? false,
+      holdEntryPaddingDeg:
+          (json['holdEntryPaddingDeg'] as num?)?.toDouble() ?? 2.0,
+      holdExitPaddingDeg:
+          (json['holdExitPaddingDeg'] as num?)?.toDouble() ?? 3.0,
+      holdExitVarianceMultiplier:
+          (json['holdExitVarianceMultiplier'] as num?)?.toDouble() ??
+          defaultHoldExitVarianceMultiplier,
+      holdStableRequiredMs:
+          json['holdStableRequiredMs'] as int? ?? defaultHoldStableRequiredMs,
+      holdReentryStableRequiredMs:
+          json['holdReentryStableRequiredMs'] as int? ??
+          defaultHoldReentryStableRequiredMs,
+      preferredHapticAmplitude: json['preferredHapticAmplitude'] as int? ?? 180,
+      preferredHapticPitchHz:
+          (json['preferredHapticPitchHz'] as num?)?.toDouble() ?? 6.0,
+    );
+  }
+}
+
+class SessionAlignmentProfile {
+  final String userId;
+  final String sessionId;
+  final String day;
+  final int trainingIndex;
+  final DateTime alignmentTimestamp;
+  final double currentRestCenter;
+  final double? currentAnchorHoldCenter;
+  final double? currentRestToHoldDelta;
+  final double? deltaErrorAbs;
+  final double? deltaErrorRatio;
+  final bool alignmentPassed;
+  final String alignmentFailureReason;
+  final double? sessionTargetHoldCenter;
+  final double? sessionHoldMin;
+  final double? sessionHoldMax;
+  final String calibrationProfileIdUsed;
+  final bool fullRecalibrationTriggered;
+  final String thresholdSource;
+
+  const SessionAlignmentProfile({
+    required this.userId,
+    required this.sessionId,
+    required this.day,
+    required this.trainingIndex,
+    required this.alignmentTimestamp,
+    required this.currentRestCenter,
+    required this.currentAnchorHoldCenter,
+    required this.currentRestToHoldDelta,
+    required this.deltaErrorAbs,
+    required this.deltaErrorRatio,
+    required this.alignmentPassed,
+    required this.alignmentFailureReason,
+    required this.sessionTargetHoldCenter,
+    required this.sessionHoldMin,
+    required this.sessionHoldMax,
+    required this.calibrationProfileIdUsed,
+    required this.fullRecalibrationTriggered,
+    required this.thresholdSource,
+  });
+
+  SessionAlignmentProfile copyWith({
+    double? currentRestCenter,
+    double? currentAnchorHoldCenter,
+    double? currentRestToHoldDelta,
+    double? deltaErrorAbs,
+    double? deltaErrorRatio,
+    bool? alignmentPassed,
+    String? alignmentFailureReason,
+    double? sessionTargetHoldCenter,
+    double? sessionHoldMin,
+    double? sessionHoldMax,
+    bool? fullRecalibrationTriggered,
+    String? thresholdSource,
+  }) {
+    return SessionAlignmentProfile(
+      userId: userId,
+      sessionId: sessionId,
+      day: day,
+      trainingIndex: trainingIndex,
+      alignmentTimestamp: alignmentTimestamp,
+      currentRestCenter: currentRestCenter ?? this.currentRestCenter,
+      currentAnchorHoldCenter:
+          currentAnchorHoldCenter ?? this.currentAnchorHoldCenter,
+      currentRestToHoldDelta:
+          currentRestToHoldDelta ?? this.currentRestToHoldDelta,
+      deltaErrorAbs: deltaErrorAbs ?? this.deltaErrorAbs,
+      deltaErrorRatio: deltaErrorRatio ?? this.deltaErrorRatio,
+      alignmentPassed: alignmentPassed ?? this.alignmentPassed,
+      alignmentFailureReason:
+          alignmentFailureReason ?? this.alignmentFailureReason,
+      sessionTargetHoldCenter:
+          sessionTargetHoldCenter ?? this.sessionTargetHoldCenter,
+      sessionHoldMin: sessionHoldMin ?? this.sessionHoldMin,
+      sessionHoldMax: sessionHoldMax ?? this.sessionHoldMax,
+      calibrationProfileIdUsed: calibrationProfileIdUsed,
+      fullRecalibrationTriggered:
+          fullRecalibrationTriggered ?? this.fullRecalibrationTriggered,
+      thresholdSource: thresholdSource ?? this.thresholdSource,
+    );
+  }
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'userId': userId,
+      'sessionId': sessionId,
+      'day': day,
+      'trainingIndex': trainingIndex,
+      'alignmentTimestamp': alignmentTimestamp.toIso8601String(),
+      'currentRestCenter': currentRestCenter,
+      'currentAnchorHoldCenter': currentAnchorHoldCenter,
+      'currentRestToHoldDelta': currentRestToHoldDelta,
+      'deltaErrorAbs': deltaErrorAbs,
+      'deltaErrorRatio': deltaErrorRatio,
+      'alignmentPassed': alignmentPassed,
+      'alignmentFailureReason': alignmentFailureReason,
+      'sessionTargetHoldCenter': sessionTargetHoldCenter,
+      'sessionHoldMin': sessionHoldMin,
+      'sessionHoldMax': sessionHoldMax,
+      'calibrationProfileIdUsed': calibrationProfileIdUsed,
+      'fullRecalibrationTriggered': fullRecalibrationTriggered,
+      'thresholdSource': thresholdSource,
+    };
+  }
+
+  factory SessionAlignmentProfile.fromJson(Map<String, dynamic> json) {
+    return SessionAlignmentProfile(
+      userId: json['userId'] as String,
+      sessionId: json['sessionId'] as String,
+      day: json['day'] as String,
+      trainingIndex: json['trainingIndex'] as int,
+      alignmentTimestamp: DateTime.parse(json['alignmentTimestamp'] as String),
+      currentRestCenter: (json['currentRestCenter'] as num).toDouble(),
+      currentAnchorHoldCenter: (json['currentAnchorHoldCenter'] as num?)
+          ?.toDouble(),
+      currentRestToHoldDelta: (json['currentRestToHoldDelta'] as num?)
+          ?.toDouble(),
+      deltaErrorAbs: (json['deltaErrorAbs'] as num?)?.toDouble(),
+      deltaErrorRatio: (json['deltaErrorRatio'] as num?)?.toDouble(),
+      alignmentPassed: json['alignmentPassed'] as bool,
+      alignmentFailureReason: json['alignmentFailureReason'] as String,
+      sessionTargetHoldCenter: (json['sessionTargetHoldCenter'] as num?)
+          ?.toDouble(),
+      sessionHoldMin: (json['sessionHoldMin'] as num?)?.toDouble(),
+      sessionHoldMax: (json['sessionHoldMax'] as num?)?.toDouble(),
+      calibrationProfileIdUsed: json['calibrationProfileIdUsed'] as String,
+      fullRecalibrationTriggered:
+          json['fullRecalibrationTriggered'] as bool? ?? false,
+      thresholdSource:
+          json['thresholdSource'] as String? ?? 'reused_shifted_profile',
+    );
+  }
+}
+
+class AlignmentValidationSettings {
+  final double restStabilityRmsMax;
+  final double deltaAbsTolerance;
+  final double deltaRatioMin;
+  final double deltaRatioMax;
+  final double anchorRmsMax;
+  final double anchorVarianceMax;
+
+  const AlignmentValidationSettings({
+    required this.restStabilityRmsMax,
+    required this.deltaAbsTolerance,
+    required this.deltaRatioMin,
+    required this.deltaRatioMax,
+    required this.anchorRmsMax,
+    required this.anchorVarianceMax,
+  });
+
+  factory AlignmentValidationSettings.defaultsFor(
+    FullCalibrationProfile profile,
+  ) {
+    return AlignmentValidationSettings(
+      restStabilityRmsMax: max(1.4, profile.stabilityRmsThreshold * 1.8),
+      deltaAbsTolerance: max(4.0, profile.holdBandHalfWidth * 1.5),
+      deltaRatioMin: 0.5,
+      deltaRatioMax: 1.5,
+      anchorRmsMax: profile.stabilityRmsThreshold * 1.5,
+      anchorVarianceMax: profile.stabilityVarianceThreshold * 1.5,
+    );
+  }
+}
+
+class SignalWindowStats {
+  final double center;
+  final double rms;
+  final double variance;
+  final double min;
+  final double max;
+
+  const SignalWindowStats({
+    required this.center,
+    required this.rms,
+    required this.variance,
+    required this.min,
+    required this.max,
+  });
+
+  factory SignalWindowStats.fromSamples(List<double> samples) {
+    if (samples.isEmpty) {
+      return const SignalWindowStats(
+        center: double.nan,
+        rms: double.nan,
+        variance: double.nan,
+        min: double.nan,
+        max: double.nan,
+      );
+    }
+
+    return SignalWindowStats(
+      center: meanOf(samples),
+      rms: stdDevOf(samples),
+      variance: varianceOf(samples),
+      min: samples.reduce((double a, double b) => a < b ? a : b),
+      max: samples.reduce((double a, double b) => a > b ? a : b),
+    );
+  }
+
+  bool get isFinite =>
+      center.isFinite &&
+      rms.isFinite &&
+      variance.isFinite &&
+      min.isFinite &&
+      max.isFinite;
+}
+
+class SessionAlignmentOutcome {
+  final SessionAlignmentProfile profile;
+  final bool requiresFullRecalibration;
+
+  const SessionAlignmentOutcome({
+    required this.profile,
+    required this.requiresFullRecalibration,
+  });
+}
+
+class SessionAlignmentEngine {
+  const SessionAlignmentEngine._();
+
+  static SessionAlignmentOutcome evaluate({
+    required FullCalibrationProfile calibrationProfile,
+    required String userId,
+    required String sessionId,
+    required String day,
+    required int trainingIndex,
+    required DateTime alignmentTimestamp,
+    required List<double> restSamplesDeg,
+    required List<double> anchorSamplesDeg,
+    required bool collectAnchorHold,
+    required AlignmentValidationSettings validationSettings,
+    required int repeatedFailureCount,
+  }) {
+    final SignalWindowStats restStats = SignalWindowStats.fromSamples(
+      restSamplesDeg,
+    );
+    if (!restStats.isFinite) {
+      return _failure(
+        calibrationProfile: calibrationProfile,
+        userId: userId,
+        sessionId: sessionId,
+        day: day,
+        trainingIndex: trainingIndex,
+        alignmentTimestamp: alignmentTimestamp,
+        reason: repeatedFailureCount >= 2
+            ? 'requires_full_recalibration'
+            : 'missing_signal',
+        currentRestCenter: double.nan,
+        repeatedFailureCount: repeatedFailureCount,
+      );
+    }
+    if (restStats.rms > validationSettings.restStabilityRmsMax) {
+      return _failure(
+        calibrationProfile: calibrationProfile,
+        userId: userId,
+        sessionId: sessionId,
+        day: day,
+        trainingIndex: trainingIndex,
+        alignmentTimestamp: alignmentTimestamp,
+        reason: repeatedFailureCount >= 2
+            ? 'requires_full_recalibration'
+            : 'rest_signal_unstable',
+        currentRestCenter: restStats.center,
+        repeatedFailureCount: repeatedFailureCount,
+      );
+    }
+
+    final double sessionTargetFromRest =
+        restStats.center + calibrationProfile.restToHoldDelta;
+    double? anchorCenter;
+    double? delta;
+    double? deltaErrorAbs;
+    double? deltaErrorRatio;
+    double sessionTargetHoldCenter = sessionTargetFromRest;
+
+    if (collectAnchorHold) {
+      final SignalWindowStats anchorStats = SignalWindowStats.fromSamples(
+        anchorSamplesDeg,
+      );
+      if (!anchorStats.isFinite) {
+        return _failure(
+          calibrationProfile: calibrationProfile,
+          userId: userId,
+          sessionId: sessionId,
+          day: day,
+          trainingIndex: trainingIndex,
+          alignmentTimestamp: alignmentTimestamp,
+          reason: repeatedFailureCount >= 2
+              ? 'requires_full_recalibration'
+              : 'missing_signal',
+          currentRestCenter: restStats.center,
+          repeatedFailureCount: repeatedFailureCount,
+        );
+      }
+      if (anchorStats.rms > validationSettings.anchorRmsMax ||
+          anchorStats.variance > validationSettings.anchorVarianceMax) {
+        return _failure(
+          calibrationProfile: calibrationProfile,
+          userId: userId,
+          sessionId: sessionId,
+          day: day,
+          trainingIndex: trainingIndex,
+          alignmentTimestamp: alignmentTimestamp,
+          reason: repeatedFailureCount >= 2
+              ? 'requires_full_recalibration'
+              : 'anchor_hold_unstable',
+          currentRestCenter: restStats.center,
+          repeatedFailureCount: repeatedFailureCount,
+        );
+      }
+
+      anchorCenter = anchorStats.center;
+      delta = anchorCenter - restStats.center;
+      if (!delta.isFinite) {
+        return _failure(
+          calibrationProfile: calibrationProfile,
+          userId: userId,
+          sessionId: sessionId,
+          day: day,
+          trainingIndex: trainingIndex,
+          alignmentTimestamp: alignmentTimestamp,
+          reason: repeatedFailureCount >= 2
+              ? 'requires_full_recalibration'
+              : 'missing_signal',
+          currentRestCenter: restStats.center,
+          repeatedFailureCount: repeatedFailureCount,
+        );
+      }
+      if (delta.abs() < 1e-6) {
+        return _failure(
+          calibrationProfile: calibrationProfile,
+          userId: userId,
+          sessionId: sessionId,
+          day: day,
+          trainingIndex: trainingIndex,
+          alignmentTimestamp: alignmentTimestamp,
+          reason: repeatedFailureCount >= 2
+              ? 'requires_full_recalibration'
+              : 'rest_to_hold_delta_too_small',
+          currentRestCenter: restStats.center,
+          currentAnchorHoldCenter: anchorCenter,
+          currentRestToHoldDelta: delta,
+          repeatedFailureCount: repeatedFailureCount,
+        );
+      }
+
+      deltaErrorAbs = (delta - calibrationProfile.restToHoldDelta).abs();
+      deltaErrorRatio = delta / calibrationProfile.restToHoldDelta;
+
+      if (deltaErrorRatio < validationSettings.deltaRatioMin) {
+        return _failure(
+          calibrationProfile: calibrationProfile,
+          userId: userId,
+          sessionId: sessionId,
+          day: day,
+          trainingIndex: trainingIndex,
+          alignmentTimestamp: alignmentTimestamp,
+          reason: repeatedFailureCount >= 2
+              ? 'requires_full_recalibration'
+              : 'rest_to_hold_delta_too_small',
+          currentRestCenter: restStats.center,
+          currentAnchorHoldCenter: anchorCenter,
+          currentRestToHoldDelta: delta,
+          deltaErrorAbs: deltaErrorAbs,
+          deltaErrorRatio: deltaErrorRatio,
+          repeatedFailureCount: repeatedFailureCount,
+        );
+      }
+      if (deltaErrorRatio > validationSettings.deltaRatioMax) {
+        return _failure(
+          calibrationProfile: calibrationProfile,
+          userId: userId,
+          sessionId: sessionId,
+          day: day,
+          trainingIndex: trainingIndex,
+          alignmentTimestamp: alignmentTimestamp,
+          reason: repeatedFailureCount >= 2
+              ? 'requires_full_recalibration'
+              : 'rest_to_hold_delta_too_large',
+          currentRestCenter: restStats.center,
+          currentAnchorHoldCenter: anchorCenter,
+          currentRestToHoldDelta: delta,
+          deltaErrorAbs: deltaErrorAbs,
+          deltaErrorRatio: deltaErrorRatio,
+          repeatedFailureCount: repeatedFailureCount,
+        );
+      }
+      if (deltaErrorAbs > validationSettings.deltaAbsTolerance) {
+        return _failure(
+          calibrationProfile: calibrationProfile,
+          userId: userId,
+          sessionId: sessionId,
+          day: day,
+          trainingIndex: trainingIndex,
+          alignmentTimestamp: alignmentTimestamp,
+          reason: repeatedFailureCount >= 2
+              ? 'requires_full_recalibration'
+              : 'phone_position_mismatch',
+          currentRestCenter: restStats.center,
+          currentAnchorHoldCenter: anchorCenter,
+          currentRestToHoldDelta: delta,
+          deltaErrorAbs: deltaErrorAbs,
+          deltaErrorRatio: deltaErrorRatio,
+          repeatedFailureCount: repeatedFailureCount,
+        );
+      }
+
+      sessionTargetHoldCenter =
+          0.7 * sessionTargetFromRest + 0.3 * anchorCenter;
+    }
+
+    final double sessionHoldMin =
+        sessionTargetHoldCenter - calibrationProfile.holdBandHalfWidth;
+    final double sessionHoldMax =
+        sessionTargetHoldCenter + calibrationProfile.holdBandHalfWidth;
+
+    return SessionAlignmentOutcome(
+      profile: SessionAlignmentProfile(
+        userId: userId,
+        sessionId: sessionId,
+        day: day,
+        trainingIndex: trainingIndex,
+        alignmentTimestamp: alignmentTimestamp,
+        currentRestCenter: restStats.center,
+        currentAnchorHoldCenter: anchorCenter,
+        currentRestToHoldDelta: delta,
+        deltaErrorAbs: deltaErrorAbs,
+        deltaErrorRatio: deltaErrorRatio,
+        alignmentPassed: true,
+        alignmentFailureReason: '',
+        sessionTargetHoldCenter: sessionTargetHoldCenter,
+        sessionHoldMin: sessionHoldMin,
+        sessionHoldMax: sessionHoldMax,
+        calibrationProfileIdUsed: calibrationProfile.calibrationProfileId,
+        fullRecalibrationTriggered: false,
+        thresholdSource: 'reused_shifted_profile',
+      ),
+      requiresFullRecalibration: false,
+    );
+  }
+
+  static SessionAlignmentOutcome _failure({
+    required FullCalibrationProfile calibrationProfile,
+    required String userId,
+    required String sessionId,
+    required String day,
+    required int trainingIndex,
+    required DateTime alignmentTimestamp,
+    required String reason,
+    required double currentRestCenter,
+    required int repeatedFailureCount,
+    double? currentAnchorHoldCenter,
+    double? currentRestToHoldDelta,
+    double? deltaErrorAbs,
+    double? deltaErrorRatio,
+  }) {
+    final bool requiresFullRecalibration =
+        reason == 'requires_full_recalibration' || repeatedFailureCount >= 2;
+    return SessionAlignmentOutcome(
+      profile: SessionAlignmentProfile(
+        userId: userId,
+        sessionId: sessionId,
+        day: day,
+        trainingIndex: trainingIndex,
+        alignmentTimestamp: alignmentTimestamp,
+        currentRestCenter: currentRestCenter,
+        currentAnchorHoldCenter: currentAnchorHoldCenter,
+        currentRestToHoldDelta: currentRestToHoldDelta,
+        deltaErrorAbs: deltaErrorAbs,
+        deltaErrorRatio: deltaErrorRatio,
+        alignmentPassed: false,
+        alignmentFailureReason: requiresFullRecalibration
+            ? 'requires_full_recalibration'
+            : reason,
+        sessionTargetHoldCenter: null,
+        sessionHoldMin: null,
+        sessionHoldMax: null,
+        calibrationProfileIdUsed: calibrationProfile.calibrationProfileId,
+        fullRecalibrationTriggered: requiresFullRecalibration,
+        thresholdSource: requiresFullRecalibration
+            ? 'full_recalibration'
+            : 'reused_shifted_profile',
+      ),
+      requiresFullRecalibration: requiresFullRecalibration,
+    );
+  }
+}
+
+class CalibrationProfileStore {
+  const CalibrationProfileStore._();
+
+  static Future<File> _fullCalibrationFile() async {
+    final Directory directory = await getApplicationDocumentsDirectory();
+    if (!await directory.exists()) {
+      await directory.create(recursive: true);
+    }
+    return File('${directory.path}/full_calibration_profiles.json');
+  }
+
+  static Future<File> _alignmentHistoryFile() async {
+    final Directory directory = await getApplicationDocumentsDirectory();
+    if (!await directory.exists()) {
+      await directory.create(recursive: true);
+    }
+    return File('${directory.path}/session_alignment_history.json');
+  }
+
+  static Future<Map<String, dynamic>> _loadFullCalibrationMap() async {
+    final File file = await _fullCalibrationFile();
+    if (!await file.exists()) {
+      return <String, dynamic>{};
+    }
+    final String content = await file.readAsString();
+    if (content.trim().isEmpty) {
+      return <String, dynamic>{};
+    }
+    return jsonDecode(content) as Map<String, dynamic>;
+  }
+
+  static Future<FullCalibrationProfile?> loadProfile(String userId) async {
+    final Map<String, dynamic> profiles = await _loadFullCalibrationMap();
+    final Map<String, dynamic>? json =
+        profiles[userId] as Map<String, dynamic>?;
+    if (json == null) return null;
+    return FullCalibrationProfile.fromJson(json);
+  }
+
+  static Future<void> saveProfile(FullCalibrationProfile profile) async {
+    final File file = await _fullCalibrationFile();
+    final Map<String, dynamic> profiles = await _loadFullCalibrationMap();
+    profiles[profile.userId] = profile.toJson();
+    await file.writeAsString(jsonEncode(profiles));
+  }
+
+  static Future<List<SessionAlignmentProfile>> loadAlignmentHistory() async {
+    final File file = await _alignmentHistoryFile();
+    if (!await file.exists()) {
+      return <SessionAlignmentProfile>[];
+    }
+    final String content = await file.readAsString();
+    if (content.trim().isEmpty) {
+      return <SessionAlignmentProfile>[];
+    }
+    final List<dynamic> decoded = jsonDecode(content) as List<dynamic>;
+    return decoded
+        .cast<Map<String, dynamic>>()
+        .map(SessionAlignmentProfile.fromJson)
+        .toList();
+  }
+
+  static Future<void> appendAlignmentProfile(
+    SessionAlignmentProfile profile,
+  ) async {
+    final File file = await _alignmentHistoryFile();
+    final List<SessionAlignmentProfile> history = await loadAlignmentHistory();
+    history.add(profile);
+    await file.writeAsString(
+      jsonEncode(history.map((item) => item.toJson()).toList()),
+    );
+  }
+
+  static Future<int> nextTrainingIndex({
+    required String userId,
+    required String day,
+  }) async {
+    final List<SessionAlignmentProfile> history = await loadAlignmentHistory();
+    final List<SessionAlignmentProfile> matching = history
+        .where((item) => item.userId == userId && item.day == day)
+        .toList();
+    if (matching.isEmpty) return 1;
+    final int maxTrainingIndex = matching
+        .map((item) => item.trainingIndex)
+        .reduce(max);
+    return maxTrainingIndex + 1;
+  }
+}
+
+class CurrentUserStore {
+  const CurrentUserStore._();
+
+  static Future<File> _currentUserFile() async {
+    final Directory directory = await getApplicationDocumentsDirectory();
+    if (!await directory.exists()) {
+      await directory.create(recursive: true);
+    }
+    return File('${directory.path}/current_user_session.json');
+  }
+
+  static Future<PersistedUserSession?> loadCurrentUser() async {
+    final File file = await _currentUserFile();
+    if (!await file.exists()) return null;
+    final String content = await file.readAsString();
+    if (content.trim().isEmpty) return null;
+    return PersistedUserSession.fromJson(
+      jsonDecode(content) as Map<String, dynamic>,
+    );
+  }
+
+  static Future<void> saveCurrentUser(PersistedUserSession session) async {
+    final File file = await _currentUserFile();
+    await file.writeAsString(jsonEncode(session.toJson()));
+  }
+
+  static Future<void> clear() async {
+    final File file = await _currentUserFile();
+    if (await file.exists()) {
+      await file.delete();
+    }
+  }
+}
+
+Future<void> persistCurrentUserSession({
+  required UserRegistration userInfo,
+  required DateTime fallbackRegisteredAt,
+}) async {
+  final PersistedUserSession? existing =
+      await CurrentUserStore.loadCurrentUser();
+  final DateTime registeredAt =
+      existing != null &&
+          existing.userInfo.participantId == userInfo.participantId
+      ? existing.registeredAt
+      : fallbackRegisteredAt;
+  await CurrentUserStore.saveCurrentUser(
+    PersistedUserSession(userInfo: userInfo, registeredAt: registeredAt),
+  );
+}
+
+class TrainingSessionStore {
+  const TrainingSessionStore._();
+
+  static Future<File> _sessionSummaryFile() async {
+    final Directory directory = await getApplicationDocumentsDirectory();
+    if (!await directory.exists()) {
+      await directory.create(recursive: true);
+    }
+    return File('${directory.path}/training_session_summaries.json');
+  }
+
+  static Future<List<TrainingSessionSummary>> loadAll() async {
+    final File file = await _sessionSummaryFile();
+    if (!await file.exists()) return <TrainingSessionSummary>[];
+    final String content = await file.readAsString();
+    if (content.trim().isEmpty) return <TrainingSessionSummary>[];
+    final List<dynamic> decoded = jsonDecode(content) as List<dynamic>;
+    return decoded
+        .cast<Map<String, dynamic>>()
+        .map(TrainingSessionSummary.fromJson)
+        .toList();
+  }
+
+  static Future<List<TrainingSessionSummary>> loadForUser(String userId) async {
+    final List<TrainingSessionSummary> all = await loadAll();
+    return all.where((item) => item.userId == userId).toList()
+      ..sort((a, b) => a.completedAt.compareTo(b.completedAt));
+  }
+
+  static Future<String> summaryFilePath() async {
+    return (await _sessionSummaryFile()).path;
+  }
+
+  static Future<void> appendSummary(TrainingSessionSummary summary) async {
+    final File file = await _sessionSummaryFile();
+    final List<TrainingSessionSummary> all = await loadAll();
+    all.add(summary);
+    await file.writeAsString(
+      jsonEncode(all.map((item) => item.toJson()).toList()),
+    );
+  }
+}
+
+class TrainingLogService {
+  const TrainingLogService._();
+
+  static Future<List<TrainingSessionRecord>>
+  loadSessionsForCurrentUser() async {
+    final PersistedUserSession? currentUser =
+        await CurrentUserStore.loadCurrentUser();
+    if (currentUser == null) return <TrainingSessionRecord>[];
+    return loadSessionsForUser(
+      currentUser.userInfo.participantId,
+      registeredAt: currentUser.registeredAt,
+    );
+  }
+
+  static Future<List<TrainingSessionRecord>> loadSessionsForUser(
+    String userId, {
+    DateTime? registeredAt,
+  }) async {
+    final List<TrainingSessionSummary> summaries =
+        await TrainingSessionStore.loadForUser(userId);
+    final String summaryJsonPath = await TrainingSessionStore.summaryFilePath();
+    DateTime? effectiveRegisteredAt = registeredAt;
+    if (effectiveRegisteredAt == null) {
+      final PersistedUserSession? currentUser =
+          await CurrentUserStore.loadCurrentUser();
+      if (currentUser != null && currentUser.userInfo.participantId == userId) {
+        effectiveRegisteredAt = currentUser.registeredAt;
+      }
+    }
+    effectiveRegisteredAt ??= summaries.isEmpty
+        ? DateTime.now()
+        : summaries
+              .map((TrainingSessionSummary summary) => summary.completedAt)
+              .reduce((DateTime a, DateTime b) => a.isBefore(b) ? a : b);
+
+    return summaries
+        .map(
+          (TrainingSessionSummary summary) => TrainingSessionRecord.fromSummary(
+            summary: summary,
+            registeredAt: effectiveRegisteredAt!,
+            summaryJsonPath: summaryJsonPath,
+          ),
+        )
+        .toList();
+  }
+}
+
+String dayStamp(DateTime timestamp) {
+  return '${timestamp.year.toString().padLeft(4, '0')}-'
+      '${timestamp.month.toString().padLeft(2, '0')}-'
+      '${timestamp.day.toString().padLeft(2, '0')}';
+}
+
+FullCalibrationProfile buildFullCalibrationProfile({
+  required UserRegistration userInfo,
+  required PredeterminedSetupResult setupResult,
+  required HoldCalibrationResult calibrationResult,
+  required double fullCalibrationRestCenter,
+}) {
+  final double holdCenter = meanOf(
+    calibrationResult.trials.map((trial) => trial.meanAngleDeg).toList(),
+  );
+  final double holdBandHalfWidth =
+      (calibrationResult.holdMaxAngleDeg - calibrationResult.holdMinAngleDeg) /
+      2.0;
+  final List<double> holdRmsValues = calibrationResult.trials
+      .map((trial) => trial.stdDevDeg)
+      .toList();
+  final double stabilityRmsThreshold = max(0.8, meanOf(holdRmsValues) * 1.2);
+  final double stabilityVarianceThreshold = max(
+    0.6,
+    meanOf(holdRmsValues.map((value) => value * value).toList()) * 1.2,
+  );
+  final double restToHoldDelta = holdCenter - fullCalibrationRestCenter;
+  final DateTime now = DateTime.now();
+
+  return FullCalibrationProfile(
+    userId: userInfo.participantId,
+    calibrationProfileId:
+        'cal_${safeFileToken(userInfo.participantId)}_${now.millisecondsSinceEpoch}',
+    createdAt: now,
+    baselineMaxHoldMeanSec: setupResult.averageMaximumHoldSeconds,
+    targetHoldSec: setupResult.targetHoldSeconds,
+    fullCalibrationRestCenter: fullCalibrationRestCenter,
+    fullCalibrationHoldCenter: holdCenter,
+    restToHoldDelta: restToHoldDelta,
+    holdBandHalfWidth: holdBandHalfWidth,
+    holdMinRelative:
+        calibrationResult.holdMinAngleDeg - fullCalibrationRestCenter,
+    holdMaxRelative:
+        calibrationResult.holdMaxAngleDeg - fullCalibrationRestCenter,
+    stabilityRmsThreshold: stabilityRmsThreshold,
+    stabilityVarianceThreshold: stabilityVarianceThreshold,
+    entryVelocityThreshold: calibrationResult.holdEntryVelocityThresholdDegS,
+    exitVelocityThreshold: calibrationResult.holdReentryVelocityThresholdDegS,
+    dropoutGraceMs: calibrationResult.dropoutGraceMs,
+    samplingRateHz: 100.0,
+    signalQualitySummary:
+        'rest=${fullCalibrationRestCenter.toStringAsFixed(2)}°; hold=${holdCenter.toStringAsFixed(2)}°; '
+        'delta=${restToHoldDelta.toStringAsFixed(2)}°; hold_rms=${meanOf(holdRmsValues).toStringAsFixed(2)}°',
+    fusionAxis: calibrationResult.fusionAxis,
+    invertFusionSign: calibrationResult.invertFusionSign,
+    holdEntryPaddingDeg: calibrationResult.holdEntryPaddingDeg,
+    holdExitPaddingDeg: calibrationResult.holdExitPaddingDeg,
+    holdExitVarianceMultiplier: calibrationResult.holdExitVarianceMultiplier,
+    holdStableRequiredMs: calibrationResult.holdStableRequiredMs,
+    holdReentryStableRequiredMs: calibrationResult.holdReentryStableRequiredMs,
+    preferredHapticAmplitude: setupResult.hapticAmplitude,
+    preferredHapticPitchHz: setupResult.hapticPitchHz,
+  );
+}
+
+PredeterminedSetupResult buildSetupResultFromProfile(
+  FullCalibrationProfile profile,
+) {
+  final double ratio = profile.baselineMaxHoldMeanSec <= 0
+      ? 0.70
+      : (profile.targetHoldSec / profile.baselineMaxHoldMeanSec)
+            .clamp(0.05, 1.5)
+            .toDouble();
+  return PredeterminedSetupResult(
+    averageMaximumHoldSeconds: profile.baselineMaxHoldMeanSec,
+    targetHoldRatio: ratio,
+    targetHoldSeconds: profile.targetHoldSec,
+    hapticAmplitude: profile.preferredHapticAmplitude,
+    hapticPitchHz: profile.preferredHapticPitchHz,
+    hapticPulsePeriodMs: pulsePeriodMsFromPitchHz(
+      profile.preferredHapticPitchHz,
+    ),
+    fusionAxis: profile.fusionAxis,
+    invertFusionSign: profile.invertFusionSign,
+    trials: const <MaximumHoldTrialResult>[],
+  );
+}
+
+SessionAlignmentProfile buildFullRecalibrationAlignmentProfile({
+  required UserRegistration userInfo,
+  required FullCalibrationProfile calibrationProfile,
+  required int trainingIndex,
+}) {
+  final DateTime now = DateTime.now();
+  final double sessionTargetHoldCenter =
+      calibrationProfile.fullCalibrationHoldCenter;
+  return SessionAlignmentProfile(
+    userId: userInfo.participantId,
+    sessionId: 'sess_${now.millisecondsSinceEpoch}',
+    day: dayStamp(now),
+    trainingIndex: trainingIndex,
+    alignmentTimestamp: now,
+    currentRestCenter: calibrationProfile.fullCalibrationRestCenter,
+    currentAnchorHoldCenter: calibrationProfile.fullCalibrationHoldCenter,
+    currentRestToHoldDelta: calibrationProfile.restToHoldDelta,
+    deltaErrorAbs: 0.0,
+    deltaErrorRatio: 1.0,
+    alignmentPassed: true,
+    alignmentFailureReason: '',
+    sessionTargetHoldCenter: sessionTargetHoldCenter,
+    sessionHoldMin:
+        sessionTargetHoldCenter - calibrationProfile.holdBandHalfWidth,
+    sessionHoldMax:
+        sessionTargetHoldCenter + calibrationProfile.holdBandHalfWidth,
+    calibrationProfileIdUsed: calibrationProfile.calibrationProfileId,
+    fullRecalibrationTriggered: true,
+    thresholdSource: 'full_recalibration',
+  );
+}
+
+HoldCalibrationResult buildSessionCalibrationResult({
+  required FullCalibrationProfile calibrationProfile,
+  required SessionAlignmentProfile alignmentProfile,
+  HoldCalibrationResult? calibrationTemplate,
+}) {
+  final HoldCalibrationResult template =
+      calibrationTemplate ??
+      buildCalibrationTemplateFromProfile(calibrationProfile);
+  final double targetCenter =
+      alignmentProfile.sessionTargetHoldCenter ??
+      calibrationProfile.fullCalibrationHoldCenter;
+  final double holdMin =
+      alignmentProfile.sessionHoldMin ??
+      (targetCenter - calibrationProfile.holdBandHalfWidth);
+  final double holdMax =
+      alignmentProfile.sessionHoldMax ??
+      (targetCenter + calibrationProfile.holdBandHalfWidth);
+
+  return template.copyWith(
+    holdMinAngleDeg: holdMin,
+    holdMaxAngleDeg: holdMax,
+    holdEntryPaddingDeg: calibrationProfile.holdEntryPaddingDeg,
+    holdExitPaddingDeg: calibrationProfile.holdExitPaddingDeg,
+    holdVarianceThresholdDeg: calibrationProfile.stabilityRmsThreshold,
+    holdExitVarianceMultiplier: calibrationProfile.holdExitVarianceMultiplier,
+    holdEntryVelocityThresholdDegS: calibrationProfile.entryVelocityThreshold,
+    holdReentryVelocityThresholdDegS: calibrationProfile.exitVelocityThreshold,
+    holdStableRequiredMs: calibrationProfile.holdStableRequiredMs,
+    holdReentryStableRequiredMs: calibrationProfile.holdReentryStableRequiredMs,
+    dropoutGraceMs: calibrationProfile.dropoutGraceMs,
+    fusionAxis: calibrationProfile.fusionAxis,
+    invertFusionSign: calibrationProfile.invertFusionSign,
+  );
+}
+
+HoldCalibrationResult buildCalibrationTemplateFromProfile(
+  FullCalibrationProfile profile,
+) {
+  final double holdMin =
+      profile.fullCalibrationHoldCenter - profile.holdBandHalfWidth;
+  final double holdMax =
+      profile.fullCalibrationHoldCenter + profile.holdBandHalfWidth;
+  return HoldCalibrationResult(
+    inhaleSeconds: 4,
+    holdSeconds: 4,
+    exhaleSeconds: 4,
+    holdMinAngleDeg: holdMin,
+    holdMaxAngleDeg: holdMax,
+    holdEntryPaddingDeg: profile.holdEntryPaddingDeg,
+    holdExitPaddingDeg: profile.holdExitPaddingDeg,
+    holdVarianceThresholdDeg: profile.stabilityRmsThreshold,
+    holdExitVarianceMultiplier: profile.holdExitVarianceMultiplier,
+    holdEntryVelocityThresholdDegS: profile.entryVelocityThreshold,
+    holdReentryVelocityThresholdDegS: profile.exitVelocityThreshold,
+    holdStableRequiredMs: profile.holdStableRequiredMs,
+    holdReentryStableRequiredMs: profile.holdReentryStableRequiredMs,
+    dropoutGraceMs: profile.dropoutGraceMs,
+    fusionAxis: profile.fusionAxis,
+    invertFusionSign: profile.invertFusionSign,
+    trials: const <TrialHoldStats>[],
+  );
 }
 
 class RecorderSensitivitySettings {
@@ -1186,7 +2658,1798 @@ class DibhApp extends StatelessWidget {
           ),
         ),
       ),
-      home: const UserRegistrationPage(),
+      home: const AppBootstrapGate(),
+    );
+  }
+}
+
+class AppBootstrapGate extends StatefulWidget {
+  const AppBootstrapGate({super.key});
+
+  @override
+  State<AppBootstrapGate> createState() => _AppBootstrapGateState();
+}
+
+class _AppBootstrapGateState extends State<AppBootstrapGate> {
+  PersistedUserSession? _persistedUser;
+  FullCalibrationProfile? _profile;
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_loadAppEntryState());
+  }
+
+  Future<void> _loadAppEntryState() async {
+    final PersistedUserSession? persistedUser =
+        await CurrentUserStore.loadCurrentUser();
+    FullCalibrationProfile? profile;
+    if (persistedUser != null) {
+      profile = await CalibrationProfileStore.loadProfile(
+        persistedUser.userInfo.participantId,
+      );
+    }
+    if (!mounted) return;
+    setState(() {
+      _persistedUser = persistedUser;
+      _profile = profile;
+      _loading = false;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_loading) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+    if (_persistedUser == null) {
+      return const UserRegistrationPage();
+    }
+    if (_profile == null) {
+      return PredeterminedSetupPage(userInfo: _persistedUser!.userInfo);
+    }
+    return MainAppShell(
+      userInfo: _persistedUser!.userInfo,
+      registeredAt: _persistedUser!.registeredAt,
+    );
+  }
+}
+
+const int defaultDailyPracticeGoal = 3;
+const int defaultPracticePlanDays = 7;
+
+class AppDashboardSnapshot {
+  final UserRegistration userInfo;
+  final DateTime registeredAt;
+  final FullCalibrationProfile? calibrationProfile;
+  final List<TrainingSessionSummary> sessionSummaries;
+  final List<SessionAlignmentProfile> alignmentHistory;
+
+  const AppDashboardSnapshot({
+    required this.userInfo,
+    required this.registeredAt,
+    required this.calibrationProfile,
+    required this.sessionSummaries,
+    required this.alignmentHistory,
+  });
+
+  String get todayKey => dayStamp(DateTime.now());
+
+  int get studyDay {
+    final DateTime now = DateTime.now();
+    final DateTime registeredDate = DateTime(
+      registeredAt.year,
+      registeredAt.month,
+      registeredAt.day,
+    );
+    final DateTime today = DateTime(now.year, now.month, now.day);
+    return today
+            .difference(registeredDate)
+            .inDays
+            .clamp(0, defaultPracticePlanDays - 1) +
+        1;
+  }
+
+  List<TrainingSessionSummary> sessionsForDay(String day) {
+    final List<TrainingSessionSummary> sessions = sessionSummaries
+        .where((item) => item.day == day)
+        .toList();
+    sessions.sort((a, b) => a.trainingIndex.compareTo(b.trainingIndex));
+    return sessions;
+  }
+
+  List<TrainingSessionSummary> get todaySessions => sessionsForDay(todayKey);
+
+  int get completedSessionsToday =>
+      todaySessions.where((item) => item.missionCompleted).length;
+
+  int get nextSessionIndex =>
+      min(completedSessionsToday + 1, defaultDailyPracticeGoal);
+
+  SessionAlignmentProfile? get lastAlignment {
+    if (alignmentHistory.isEmpty) return null;
+    final List<SessionAlignmentProfile> sorted =
+        List<SessionAlignmentProfile>.from(
+          alignmentHistory,
+        )..sort((a, b) => a.alignmentTimestamp.compareTo(b.alignmentTimestamp));
+    return sorted.isEmpty ? null : sorted.last;
+  }
+
+  SessionAlignmentProfile? get todayLastAlignment {
+    final List<SessionAlignmentProfile> matches = alignmentHistory
+        .where((item) => item.day == todayKey)
+        .toList();
+    if (matches.isEmpty) return null;
+    matches.sort(
+      (a, b) => a.alignmentTimestamp.compareTo(b.alignmentTimestamp),
+    );
+    return matches.last;
+  }
+
+  bool get dailyCalibrationReady => todayLastAlignment?.alignmentPassed == true;
+
+  List<DayTrainingRecord> get dayRecords {
+    final Map<String, List<TrainingSessionSummary>> grouped =
+        <String, List<TrainingSessionSummary>>{};
+    for (final TrainingSessionSummary summary in sessionSummaries) {
+      grouped
+          .putIfAbsent(summary.day, () => <TrainingSessionSummary>[])
+          .add(summary);
+    }
+    final List<String> days = grouped.keys.toList()..sort();
+    return days
+        .map(
+          (String day) => DayTrainingRecord(
+            day: day,
+            sessions: grouped[day]!
+              ..sort((a, b) => a.trainingIndex.compareTo(b.trainingIndex)),
+          ),
+        )
+        .toList();
+  }
+}
+
+class MainAppShell extends StatefulWidget {
+  const MainAppShell({
+    super.key,
+    required this.userInfo,
+    required this.registeredAt,
+    this.initialIndex = 0,
+  });
+
+  final UserRegistration userInfo;
+  final DateTime registeredAt;
+  final int initialIndex;
+
+  @override
+  State<MainAppShell> createState() => _MainAppShellState();
+}
+
+class _MainAppShellState extends State<MainAppShell> {
+  int _selectedIndex = 0;
+  bool _loading = true;
+  FullCalibrationProfile? _profile;
+  List<TrainingSessionSummary> _summaries = <TrainingSessionSummary>[];
+  List<SessionAlignmentProfile> _alignmentHistory = <SessionAlignmentProfile>[];
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedIndex = widget.initialIndex;
+    unawaited(_reloadDashboardData());
+  }
+
+  Future<void> _reloadDashboardData() async {
+    final FullCalibrationProfile? profile =
+        await CalibrationProfileStore.loadProfile(
+          widget.userInfo.participantId,
+        );
+    final List<TrainingSessionSummary> summaries =
+        await TrainingSessionStore.loadForUser(widget.userInfo.participantId);
+    final List<SessionAlignmentProfile> allAlignment =
+        await CalibrationProfileStore.loadAlignmentHistory();
+    final List<SessionAlignmentProfile> alignment =
+        allAlignment
+            .where((item) => item.userId == widget.userInfo.participantId)
+            .toList()
+          ..sort(
+            (a, b) => a.alignmentTimestamp.compareTo(b.alignmentTimestamp),
+          );
+    if (!mounted) return;
+    setState(() {
+      _profile = profile;
+      _summaries = summaries;
+      _alignmentHistory = alignment;
+      _loading = false;
+    });
+  }
+
+  AppDashboardSnapshot get _snapshot => AppDashboardSnapshot(
+    userInfo: widget.userInfo,
+    registeredAt: widget.registeredAt,
+    calibrationProfile: _profile,
+    sessionSummaries: _summaries,
+    alignmentHistory: _alignmentHistory,
+  );
+
+  Future<void> _startNextSession() async {
+    if (_profile == null) {
+      await _reassessBaseline();
+      return;
+    }
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (BuildContext context) => SessionAlignmentPage(
+          userInfo: widget.userInfo,
+          calibrationProfile: _profile!,
+        ),
+      ),
+    );
+    await _reloadDashboardData();
+  }
+
+  Future<void> _recalibrate() async {
+    if (_profile == null) {
+      await _reassessBaseline();
+      return;
+    }
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (BuildContext context) => CalibrationTimingPage(
+          userInfo: widget.userInfo,
+          setupResult: buildSetupResultFromProfile(_profile!),
+        ),
+      ),
+    );
+    await _reloadDashboardData();
+  }
+
+  Future<void> _reassessBaseline() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (BuildContext context) =>
+            PredeterminedSetupPage(userInfo: widget.userInfo),
+      ),
+    );
+    await _reloadDashboardData();
+  }
+
+  Future<void> _switchUser() async {
+    await CurrentUserStore.clear();
+    if (!mounted) return;
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute<void>(
+        builder: (BuildContext context) => const AppBootstrapGate(),
+      ),
+      (Route<dynamic> route) => false,
+    );
+  }
+
+  Future<void> _exportData() async {
+    final int summaryCount = _summaries.length;
+    final String latestPath = _summaries.isEmpty
+        ? 'No sessions saved yet.'
+        : _summaries.last.csvPath;
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (BuildContext dialogContext) {
+        return AlertDialog(
+          title: const Text('Export Data'),
+          content: Text(
+            'Session summaries saved: $summaryCount\n\n'
+            'Raw session CSV files are stored in the Android public Downloads folder.\n\n'
+            'Latest CSV:\n$latestPath',
+          ),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Close'),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  void _openTodayLog() {
+    setState(() => _selectedIndex = 2);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_loading) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+
+    final AppDashboardSnapshot snapshot = _snapshot;
+    final List<Widget> screens = <Widget>[
+      TodayScreen(
+        snapshot: snapshot,
+        onStartNextSession: _startNextSession,
+        onViewTodayLog: _openTodayLog,
+      ),
+      TrainScreen(snapshot: snapshot, onStartNextSession: _startNextSession),
+      ProgressScreen(snapshot: snapshot),
+      SettingsScreen(
+        snapshot: snapshot,
+        onRecalibrate: _recalibrate,
+        onReassessBaseline: _reassessBaseline,
+        onExportData: _exportData,
+        onSwitchUser: _switchUser,
+      ),
+    ];
+
+    return Scaffold(
+      body: IndexedStack(index: _selectedIndex, children: screens),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _selectedIndex,
+        onDestinationSelected: (int index) {
+          setState(() => _selectedIndex = index);
+        },
+        destinations: const [
+          NavigationDestination(
+            icon: Icon(Icons.today_outlined),
+            selectedIcon: Icon(Icons.today),
+            label: 'Today',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.fitness_center_outlined),
+            selectedIcon: Icon(Icons.fitness_center),
+            label: 'Train',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.insights_outlined),
+            selectedIcon: Icon(Icons.insights),
+            label: 'Progress',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.settings_outlined),
+            selectedIcon: Icon(Icons.settings),
+            label: 'Settings',
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+enum TodaySessionVisualStatus { completed, pending, needsAlignment, incomplete }
+
+class TodayScreen extends StatelessWidget {
+  const TodayScreen({
+    super.key,
+    required this.snapshot,
+    required this.onStartNextSession,
+    required this.onViewTodayLog,
+  });
+
+  final AppDashboardSnapshot snapshot;
+  final VoidCallback onStartNextSession;
+  final VoidCallback onViewTodayLog;
+
+  (TodaySessionVisualStatus, String) _statusForSlot(int index) {
+    final TrainingSessionSummary? summary = snapshot.todaySessions
+        .where((item) => item.trainingIndex == index)
+        .cast<TrainingSessionSummary?>()
+        .firstWhere((item) => item != null, orElse: () => null);
+    if (summary != null) {
+      return summary.missionCompleted
+          ? (TodaySessionVisualStatus.completed, 'Completed')
+          : (TodaySessionVisualStatus.incomplete, 'Incomplete');
+    }
+    if (index == snapshot.nextSessionIndex && !snapshot.dailyCalibrationReady) {
+      return (TodaySessionVisualStatus.needsAlignment, 'Needs alignment');
+    }
+    return (TodaySessionVisualStatus.pending, 'Not started');
+  }
+
+  Color _statusColor(TodaySessionVisualStatus status) {
+    switch (status) {
+      case TodaySessionVisualStatus.completed:
+        return const Color(0xFF15803D);
+      case TodaySessionVisualStatus.pending:
+        return const Color(0xFF6B7280);
+      case TodaySessionVisualStatus.needsAlignment:
+        return const Color(0xFFB45309);
+      case TodaySessionVisualStatus.incomplete:
+        return const Color(0xFFB42318);
+    }
+  }
+
+  IconData _statusIcon(TodaySessionVisualStatus status) {
+    switch (status) {
+      case TodaySessionVisualStatus.completed:
+        return Icons.check_circle;
+      case TodaySessionVisualStatus.pending:
+        return Icons.radio_button_unchecked;
+      case TodaySessionVisualStatus.needsAlignment:
+        return Icons.warning_amber_rounded;
+      case TodaySessionVisualStatus.incomplete:
+        return Icons.cancel;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final SessionAlignmentProfile? lastAlignment = snapshot.lastAlignment;
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Today')),
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(24),
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [Color(0xFF0F766E), Color(0xFF1D4ED8)],
+                  ),
+                  borderRadius: BorderRadius.circular(28),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      snapshot.userInfo.name,
+                      style: const TextStyle(
+                        fontSize: 28,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'User ID: ${snapshot.userInfo.participantId}',
+                      style: TextStyle(
+                        color: Colors.white.withValues(alpha: 0.88),
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 10,
+                      children: [
+                        _InfoBadge(
+                          icon: Icons.calendar_today_outlined,
+                          text:
+                              'Day ${snapshot.studyDay} of $defaultPracticePlanDays',
+                        ),
+                        _InfoBadge(
+                          icon: Icons.flag_outlined,
+                          text: '$defaultDailyPracticeGoal practice sessions',
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 18),
+              SectionPanel(
+                title: '7-Day DIBH Practice Plan',
+                subtitle:
+                    'Keep today’s practice focused. You can reuse the saved profile and only run quick alignment before each session.',
+                child: Column(
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: MetricTile(
+                            label: 'Completed today',
+                            value:
+                                '${snapshot.completedSessionsToday} / $defaultDailyPracticeGoal',
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: MetricTile(
+                            label: 'Next session',
+                            value: 'Session ${snapshot.nextSessionIndex}',
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: MetricTile(
+                            label: 'Daily calibration',
+                            value: snapshot.dailyCalibrationReady
+                                ? 'Ready'
+                                : 'Needs check',
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: MetricTile(
+                            label: 'Last alignment',
+                            value: lastAlignment == null
+                                ? 'No record'
+                                : (lastAlignment.alignmentPassed
+                                      ? 'Passed'
+                                      : 'Retry needed'),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                    FilledButton.icon(
+                      onPressed: onStartNextSession,
+                      icon: const Icon(Icons.play_circle_outline),
+                      label: const Text('Start Next Session'),
+                    ),
+                    const SizedBox(height: 10),
+                    OutlinedButton.icon(
+                      onPressed: onViewTodayLog,
+                      icon: const Icon(Icons.receipt_long_outlined),
+                      label: const Text('View Today’s Log'),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 18),
+              SectionPanel(
+                title: 'Today’s Session Progress',
+                subtitle:
+                    'Each training slot keeps the session status, hold duration, RMS, and failure count together.',
+                child: Column(
+                  children: List<Widget>.generate(defaultDailyPracticeGoal, (
+                    int index,
+                  ) {
+                    final int sessionIndex = index + 1;
+                    final TrainingSessionSummary? summary = snapshot
+                        .todaySessions
+                        .where((item) => item.trainingIndex == sessionIndex)
+                        .cast<TrainingSessionSummary?>()
+                        .firstWhere((item) => item != null, orElse: () => null);
+                    final (
+                      TodaySessionVisualStatus visualStatus,
+                      String label,
+                    ) = _statusForSlot(
+                      sessionIndex,
+                    );
+                    final Color color = _statusColor(visualStatus);
+                    return Container(
+                      margin: const EdgeInsets.only(bottom: 12),
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF8FAFC),
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(color: const Color(0xFFD9E3F0)),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            _statusIcon(visualStatus),
+                            color: color,
+                            size: 26,
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Session $sessionIndex',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 16,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  label,
+                                  style: TextStyle(
+                                    color: color,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  summary == null
+                                      ? 'Duration -- • RMS -- • Failures --'
+                                      : 'Duration ${summary.bestHoldDurationSec.toStringAsFixed(2)} s • RMS ${summary.holdRmsDeg.toStringAsFixed(2)}° • Failures ${summary.failureCount}',
+                                  style: const TextStyle(color: Colors.black54),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  }),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class TrainScreen extends StatelessWidget {
+  const TrainScreen({
+    super.key,
+    required this.snapshot,
+    required this.onStartNextSession,
+  });
+
+  final AppDashboardSnapshot snapshot;
+  final VoidCallback onStartNextSession;
+
+  @override
+  Widget build(BuildContext context) {
+    final bool hasProfile = snapshot.calibrationProfile != null;
+    final SessionAlignmentProfile? todayAlignment = snapshot.todayLastAlignment;
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Train')),
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SectionPanel(
+                title: 'Training Mode',
+                subtitle:
+                    'Start the next DIBH session with the reusable profile, then run only the quick placement check needed for this session.',
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      hasProfile
+                          ? 'Active profile: ${snapshot.calibrationProfile!.calibrationProfileId}'
+                          : 'No active calibration profile yet.',
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      hasProfile
+                          ? 'Target hold: ${snapshot.calibrationProfile!.targetHoldSec.toStringAsFixed(2)} s'
+                          : 'Complete baseline assessment and full calibration first.',
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      todayAlignment == null
+                          ? 'No alignment check has been run today yet.'
+                          : 'Last alignment today: ${todayAlignment.alignmentPassed ? 'passed' : todayAlignment.alignmentFailureReason}',
+                    ),
+                    const SizedBox(height: 16),
+                    FilledButton.icon(
+                      onPressed: onStartNextSession,
+                      icon: const Icon(Icons.play_arrow),
+                      label: const Text('Start Next Session'),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 18),
+              SectionPanel(
+                title: 'What Happens Next',
+                subtitle:
+                    'The app will reuse the saved profile and only ask for full recalibration when the placement check keeps failing.',
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: const [
+                    Text('1. Run the quick pre-session alignment check.'),
+                    SizedBox(height: 8),
+                    Text(
+                      '2. If alignment passes, continue into the session-specific confirmation step.',
+                    ),
+                    SizedBox(height: 8),
+                    Text(
+                      '3. If alignment fails, reposition the phone and retry.',
+                    ),
+                    SizedBox(height: 8),
+                    Text(
+                      '4. If alignment keeps failing, the app will require full recalibration.',
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+enum ProgressViewTab { logs, consecutiveTrend, perSessionTrend }
+
+enum PerSessionTrendMetric { duration, variance, rms }
+
+class ProgressScreen extends StatefulWidget {
+  const ProgressScreen({super.key, required this.snapshot});
+
+  final AppDashboardSnapshot snapshot;
+
+  @override
+  State<ProgressScreen> createState() => _ProgressScreenState();
+}
+
+class _ProgressScreenState extends State<ProgressScreen> {
+  late Future<List<TrainingSessionRecord>> _recordsFuture;
+  ProgressViewTab _selectedTab = ProgressViewTab.logs;
+  PerSessionTrendMetric _selectedMetric = PerSessionTrendMetric.duration;
+
+  @override
+  void initState() {
+    super.initState();
+    _recordsFuture = _loadRecords();
+  }
+
+  @override
+  void didUpdateWidget(covariant ProgressScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.snapshot.userInfo.participantId !=
+            widget.snapshot.userInfo.participantId ||
+        oldWidget.snapshot.sessionSummaries.length !=
+            widget.snapshot.sessionSummaries.length) {
+      _recordsFuture = _loadRecords();
+    }
+  }
+
+  Future<List<TrainingSessionRecord>> _loadRecords() {
+    return TrainingLogService.loadSessionsForUser(
+      widget.snapshot.userInfo.participantId,
+      registeredAt: widget.snapshot.registeredAt,
+    );
+  }
+
+  Future<void> _refreshRecords() async {
+    setState(() {
+      _recordsFuture = _loadRecords();
+    });
+    await _recordsFuture;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Progress'),
+        actions: [
+          IconButton(
+            onPressed: _refreshRecords,
+            tooltip: 'Refresh progress',
+            icon: const Icon(Icons.refresh),
+          ),
+        ],
+      ),
+      body: SafeArea(
+        child: Container(
+          color: const Color(0xFFF4F7FB),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Track your DIBH practice across sessions and days',
+                      style: TextStyle(fontSize: 15, color: Colors.black54),
+                    ),
+                    const SizedBox(height: 16),
+                    SegmentedButton<ProgressViewTab>(
+                      showSelectedIcon: false,
+                      segments: const [
+                        ButtonSegment<ProgressViewTab>(
+                          value: ProgressViewTab.logs,
+                          label: Text('Logs'),
+                          icon: Icon(Icons.grid_view_rounded),
+                        ),
+                        ButtonSegment<ProgressViewTab>(
+                          value: ProgressViewTab.consecutiveTrend,
+                          label: Text('Consecutive Trend'),
+                          icon: Icon(Icons.show_chart_rounded),
+                        ),
+                        ButtonSegment<ProgressViewTab>(
+                          value: ProgressViewTab.perSessionTrend,
+                          label: Text('Per-Session Trend'),
+                          icon: Icon(Icons.bar_chart_rounded),
+                        ),
+                      ],
+                      selected: <ProgressViewTab>{_selectedTab},
+                      onSelectionChanged: (Set<ProgressViewTab> selection) {
+                        setState(() => _selectedTab = selection.first);
+                      },
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+              Expanded(
+                child: FutureBuilder<List<TrainingSessionRecord>>(
+                  future: _recordsFuture,
+                  builder:
+                      (
+                        BuildContext context,
+                        AsyncSnapshot<List<TrainingSessionRecord>>
+                        asyncSnapshot,
+                      ) {
+                        if (asyncSnapshot.connectionState ==
+                            ConnectionState.waiting) {
+                          return const Center(
+                            child: CircularProgressIndicator(),
+                          );
+                        }
+
+                        if (asyncSnapshot.hasError) {
+                          return ListView(
+                            padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+                            children: [
+                              SectionPanel(
+                                title: 'Unable to Load Progress',
+                                subtitle:
+                                    'Please try refreshing the training log dashboard.',
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      '${asyncSnapshot.error}',
+                                      style: const TextStyle(
+                                        color: Color(0xFFB42318),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 12),
+                                    FilledButton.icon(
+                                      onPressed: _refreshRecords,
+                                      icon: const Icon(Icons.refresh),
+                                      label: const Text('Retry'),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          );
+                        }
+
+                        final List<TrainingSessionRecord> records =
+                            asyncSnapshot.data ?? <TrainingSessionRecord>[];
+                        final List<TrainingSessionRecord> completedRecords =
+                            getSortedCompletedSessions(records);
+
+                        return RefreshIndicator(
+                          onRefresh: _refreshRecords,
+                          child: ListView(
+                            padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+                            children: switch (_selectedTab) {
+                              ProgressViewTab.logs => _buildLogsTab(
+                                completedRecords,
+                              ),
+                              ProgressViewTab.consecutiveTrend =>
+                                _buildConsecutiveTrendTab(completedRecords),
+                              ProgressViewTab.perSessionTrend =>
+                                _buildPerSessionTrendTab(completedRecords),
+                            },
+                          ),
+                        );
+                      },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _buildLogsTab(List<TrainingSessionRecord> records) {
+    return <Widget>[
+      _ProgressTodaySummaryCard(snapshot: widget.snapshot),
+      const SizedBox(height: 18),
+      SectionPanel(
+        title: 'Daily Session Logs',
+        subtitle:
+            'Review each study day as a Day × Session matrix with hold duration, RMS, and failure count.',
+        child: records.isEmpty
+            ? const Text(
+                'No training sessions yet. Complete your first session to see progress.',
+              )
+            : _DaySessionMatrix(records: records),
+      ),
+    ];
+  }
+
+  List<Widget> _buildConsecutiveTrendTab(List<TrainingSessionRecord> records) {
+    if (records.length < 2) {
+      return <Widget>[
+        SectionPanel(
+          title: 'Consecutive Session Trend',
+          subtitle:
+              'Compare each completed session with the one immediately before it.',
+          child: const Text(
+            'Not enough completed sessions to calculate consecutive trends.',
+          ),
+        ),
+      ];
+    }
+
+    final List<SessionDeltaPoint> deltaPoints = buildConsecutiveSessionTrend(
+      records,
+    );
+    final double? averageDuration = mean(
+      deltaPoints
+          .map((SessionDeltaPoint point) => point.durationPctChange)
+          .whereType<double>()
+          .toList(),
+    );
+    final double? averageVariance = mean(
+      deltaPoints
+          .map((SessionDeltaPoint point) => point.variancePctChange)
+          .whereType<double>()
+          .toList(),
+    );
+    final double? averageRms = mean(
+      deltaPoints
+          .map((SessionDeltaPoint point) => point.rmsPctChange)
+          .whereType<double>()
+          .toList(),
+    );
+
+    return <Widget>[
+      SectionPanel(
+        title: 'Consecutive Session Trend',
+        subtitle:
+            'Positive duration change is favorable, while negative variance and RMS change is favorable.',
+        child: Column(
+          children: [
+            Wrap(
+              spacing: 12,
+              runSpacing: 12,
+              children: [
+                SizedBox(
+                  width: 160,
+                  child: MetricTile(
+                    label: 'Average Duration % Change',
+                    value: _formatPercent(averageDuration),
+                    subtitle: 'Higher is better',
+                  ),
+                ),
+                SizedBox(
+                  width: 160,
+                  child: MetricTile(
+                    label: 'Average Variance % Change',
+                    value: _formatPercent(averageVariance),
+                    subtitle: 'Lower is better',
+                  ),
+                ),
+                SizedBox(
+                  width: 160,
+                  child: MetricTile(
+                    label: 'Average RMS % Change',
+                    value: _formatPercent(averageRms),
+                    subtitle: 'Lower is better',
+                  ),
+                ),
+                SizedBox(
+                  width: 160,
+                  child: MetricTile(
+                    label: 'Transitions Included',
+                    value: '${deltaPoints.length}',
+                    subtitle: 'Completed session-to-session steps',
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+      const SizedBox(height: 18),
+      _TrendLineChartCard(
+        title: 'Duration % Change',
+        subtitle:
+            'How hold duration changes from one completed session to the next.',
+        points: deltaPoints,
+        metricLabel: 'Duration',
+        lineColor: const Color(0xFF0F766E),
+        isPositiveImprovement: true,
+        valueForPoint: (SessionDeltaPoint point) => point.durationPctChange,
+      ),
+      const SizedBox(height: 18),
+      _TrendLineChartCard(
+        title: 'Variance % Change',
+        subtitle:
+            'Negative variance change indicates steadier hold performance.',
+        points: deltaPoints,
+        metricLabel: 'Variance',
+        lineColor: const Color(0xFFB45309),
+        isPositiveImprovement: false,
+        valueForPoint: (SessionDeltaPoint point) => point.variancePctChange,
+      ),
+      const SizedBox(height: 18),
+      _TrendLineChartCard(
+        title: 'RMS % Change',
+        subtitle: 'Negative RMS change indicates smoother hold performance.',
+        points: deltaPoints,
+        metricLabel: 'RMS',
+        lineColor: const Color(0xFF2563EB),
+        isPositiveImprovement: false,
+        valueForPoint: (SessionDeltaPoint point) => point.rmsPctChange,
+      ),
+    ];
+  }
+
+  List<Widget> _buildPerSessionTrendTab(List<TrainingSessionRecord> records) {
+    final List<SessionAggregatePoint> aggregatePoints =
+        buildPerSessionIndexTrend(records);
+    if (aggregatePoints.isEmpty) {
+      return <Widget>[
+        SectionPanel(
+          title: 'Per-Session Trend',
+          subtitle:
+              'Aggregate Session 1, Session 2, and Session 3 across study days.',
+          child: const Text(
+            'Not enough data yet. Complete more sessions to view per-session trends.',
+          ),
+        ),
+      ];
+    }
+
+    return <Widget>[
+      SectionPanel(
+        title: 'Per-Session Trend',
+        subtitle:
+            'Compare the mean and spread of each session index across study days.',
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SegmentedButton<PerSessionTrendMetric>(
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment<PerSessionTrendMetric>(
+                  value: PerSessionTrendMetric.duration,
+                  label: Text('Duration'),
+                ),
+                ButtonSegment<PerSessionTrendMetric>(
+                  value: PerSessionTrendMetric.variance,
+                  label: Text('Variance'),
+                ),
+                ButtonSegment<PerSessionTrendMetric>(
+                  value: PerSessionTrendMetric.rms,
+                  label: Text('RMS'),
+                ),
+              ],
+              selected: <PerSessionTrendMetric>{_selectedMetric},
+              onSelectionChanged: (Set<PerSessionTrendMetric> selection) {
+                setState(() => _selectedMetric = selection.first);
+              },
+            ),
+            const SizedBox(height: 16),
+            _PerSessionBarChart(
+              points: aggregatePoints,
+              metric: _selectedMetric,
+            ),
+          ],
+        ),
+      ),
+      const SizedBox(height: 18),
+      _AggregateStatsTable(points: aggregatePoints, metric: _selectedMetric),
+    ];
+  }
+}
+
+String _formatPercent(double? value) {
+  if (value == null || !value.isFinite) return 'N/A';
+  final String sign = value > 0 ? '+' : '';
+  return '$sign${value.toStringAsFixed(1)}%';
+}
+
+String _formatMetricValue(double? value, String unit) {
+  if (value == null || !value.isFinite) return 'N/A';
+  return '${value.toStringAsFixed(2)}$unit';
+}
+
+class _ProgressTodaySummaryCard extends StatelessWidget {
+  const _ProgressTodaySummaryCard({required this.snapshot});
+
+  final AppDashboardSnapshot snapshot;
+
+  @override
+  Widget build(BuildContext context) {
+    final SessionAlignmentProfile? todayAlignment = snapshot.todayLastAlignment;
+    return SectionPanel(
+      title: 'Today Summary',
+      subtitle:
+          'A quick snapshot of today’s training plan, calibration state, and next step.',
+      child: Column(
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: MetricTile(
+                  label: 'Current study day',
+                  value: 'Day ${snapshot.studyDay}',
+                  subtitle: 'of $defaultPracticePlanDays',
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: MetricTile(
+                  label: 'Sessions completed today',
+                  value:
+                      '${snapshot.completedSessionsToday} / $defaultDailyPracticeGoal',
+                  subtitle: 'Next Session ${snapshot.nextSessionIndex}',
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: MetricTile(
+                  label: 'Target hold duration',
+                  value: snapshot.calibrationProfile == null
+                      ? '--'
+                      : '${snapshot.calibrationProfile!.targetHoldSec.toStringAsFixed(2)} s',
+                  subtitle: 'Baseline target',
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: MetricTile(
+                  label: 'Daily calibration',
+                  value: snapshot.dailyCalibrationReady ? 'Ready' : 'Pending',
+                  subtitle: todayAlignment == null
+                      ? 'No alignment record yet'
+                      : (todayAlignment.alignmentPassed
+                            ? 'Last alignment passed'
+                            : todayAlignment.alignmentFailureReason),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DaySessionMatrix extends StatelessWidget {
+  const _DaySessionMatrix({required this.records});
+
+  final List<TrainingSessionRecord> records;
+
+  @override
+  Widget build(BuildContext context) {
+    final Map<int, Map<int, TrainingSessionRecord>> byDay =
+        <int, Map<int, TrainingSessionRecord>>{};
+    int maxSessionIndex = defaultDailyPracticeGoal;
+    for (final TrainingSessionRecord record in records) {
+      maxSessionIndex = max(maxSessionIndex, record.trainingIndex);
+      byDay.putIfAbsent(
+        record.studyDayIndex,
+        () => <int, TrainingSessionRecord>{},
+      );
+      byDay[record.studyDayIndex]![record.trainingIndex] = record;
+    }
+    final List<int> dayIndices = byDay.keys.toList()..sort();
+
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Table(
+        defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+        columnWidths: <int, TableColumnWidth>{
+          0: const FixedColumnWidth(108),
+          for (int index = 1; index <= maxSessionIndex; index += 1)
+            index: const FixedColumnWidth(132),
+        },
+        children: [
+          TableRow(
+            children: [
+              _MatrixHeaderCell(label: 'Day'),
+              for (int index = 1; index <= maxSessionIndex; index += 1)
+                _MatrixHeaderCell(label: 'Session $index'),
+            ],
+          ),
+          for (final int dayIndex in dayIndices)
+            TableRow(
+              children: [
+                _MatrixDayCell(label: 'Day $dayIndex'),
+                for (
+                  int sessionIndex = 1;
+                  sessionIndex <= maxSessionIndex;
+                  sessionIndex += 1
+                )
+                  _MatrixValueCell(record: byDay[dayIndex]?[sessionIndex]),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MatrixHeaderCell extends StatelessWidget {
+  const _MatrixHeaderCell({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(right: 8, bottom: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: const Color(0xFFE7EEF7),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Text(
+        label,
+        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+      ),
+    );
+  }
+}
+
+class _MatrixDayCell extends StatelessWidget {
+  const _MatrixDayCell({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(right: 8, bottom: 8),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF8FAFC),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFD9E3F0)),
+      ),
+      child: Text(
+        label,
+        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+      ),
+    );
+  }
+}
+
+class _MatrixValueCell extends StatelessWidget {
+  const _MatrixValueCell({required this.record});
+
+  final TrainingSessionRecord? record;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(right: 8, bottom: 8),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: record == null ? const Color(0xFFF8FAFC) : Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFD9E3F0)),
+      ),
+      child: record == null
+          ? const Text(
+              '--',
+              style: TextStyle(
+                color: Colors.black45,
+                fontWeight: FontWeight.w600,
+              ),
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${record!.durationSec!.toStringAsFixed(0)}s',
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'RMS ${record!.rms?.toStringAsFixed(2) ?? '--'}',
+                  style: const TextStyle(fontSize: 12, color: Colors.black54),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  'Fail ${record!.failureCount ?? '--'}',
+                  style: const TextStyle(fontSize: 12, color: Colors.black54),
+                ),
+              ],
+            ),
+    );
+  }
+}
+
+class _TrendLineChartCard extends StatelessWidget {
+  const _TrendLineChartCard({
+    required this.title,
+    required this.subtitle,
+    required this.points,
+    required this.metricLabel,
+    required this.lineColor,
+    required this.isPositiveImprovement,
+    required this.valueForPoint,
+  });
+
+  final String title;
+  final String subtitle;
+  final List<SessionDeltaPoint> points;
+  final String metricLabel;
+  final Color lineColor;
+  final bool isPositiveImprovement;
+  final double? Function(SessionDeltaPoint point) valueForPoint;
+
+  @override
+  Widget build(BuildContext context) {
+    final List<double> validValues = points
+        .map(valueForPoint)
+        .whereType<double>()
+        .toList();
+    if (validValues.isEmpty) {
+      return SectionPanel(
+        title: title,
+        subtitle: subtitle,
+        child: Text('No valid $metricLabel % changes are available yet.'),
+      );
+    }
+
+    final double minValue = validValues.reduce(min);
+    final double maxValue = validValues.reduce(max);
+    final double maxAbs = max(maxValue.abs(), minValue.abs());
+    final double padding = max(8.0, maxAbs * 0.2);
+    final double chartMinY = min(minValue - padding, -padding);
+    final double chartMaxY = max(maxValue + padding, padding);
+    final int labelStep = max(1, (points.length / 6).ceil());
+    final List<FlSpot> spots = List<FlSpot>.generate(points.length, (
+      int index,
+    ) {
+      final double? value = valueForPoint(points[index]);
+      return value == null ? FlSpot.nullSpot : FlSpot(index.toDouble(), value);
+    });
+
+    return SectionPanel(
+      title: title,
+      subtitle: subtitle,
+      child: SizedBox(
+        height: 260,
+        child: LineChart(
+          LineChartData(
+            minX: 0,
+            maxX: (points.length - 1).toDouble(),
+            minY: chartMinY,
+            maxY: chartMaxY,
+            gridData: FlGridData(
+              drawVerticalLine: false,
+              horizontalInterval: max(10, (chartMaxY - chartMinY) / 4),
+              getDrawingHorizontalLine: (double value) => FlLine(
+                color: value == 0
+                    ? const Color(0xFF94A3B8)
+                    : const Color(0xFFE2E8F0),
+                strokeWidth: value == 0 ? 1.3 : 1,
+                dashArray: value == 0 ? [6, 4] : null,
+              ),
+            ),
+            titlesData: FlTitlesData(
+              topTitles: const AxisTitles(
+                sideTitles: SideTitles(showTitles: false),
+              ),
+              rightTitles: const AxisTitles(
+                sideTitles: SideTitles(showTitles: false),
+              ),
+              leftTitles: AxisTitles(
+                sideTitles: SideTitles(
+                  showTitles: true,
+                  reservedSize: 48,
+                  getTitlesWidget: (double value, TitleMeta meta) {
+                    return Text(
+                      '${value.toStringAsFixed(0)}%',
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: Colors.black54,
+                      ),
+                    );
+                  },
+                ),
+              ),
+              bottomTitles: AxisTitles(
+                sideTitles: SideTitles(
+                  showTitles: true,
+                  reservedSize: 42,
+                  getTitlesWidget: (double value, TitleMeta meta) {
+                    final int index = value.round();
+                    if (index < 0 || index >= points.length) {
+                      return const SizedBox.shrink();
+                    }
+                    if (index % labelStep != 0 && index != points.length - 1) {
+                      return const SizedBox.shrink();
+                    }
+                    final Widget label = Text(
+                      points[index].label,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: Colors.black54,
+                      ),
+                    );
+                    return SideTitleWidget(
+                      meta: meta,
+                      space: 8,
+                      child: points.length > 6
+                          ? Transform.rotate(angle: -0.45, child: label)
+                          : label,
+                    );
+                  },
+                ),
+              ),
+            ),
+            borderData: FlBorderData(show: false),
+            lineTouchData: LineTouchData(
+              handleBuiltInTouches: true,
+              touchTooltipData: LineTouchTooltipData(
+                getTooltipItems: (List<LineBarSpot> touchedSpots) {
+                  return touchedSpots.map((LineBarSpot touchedSpot) {
+                    final int index = touchedSpot.x.round();
+                    final String label = points[index].label;
+                    final String value = _formatPercent(touchedSpot.y);
+                    return LineTooltipItem(
+                      '$label\n$metricLabel $value',
+                      const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    );
+                  }).toList();
+                },
+              ),
+            ),
+            extraLinesData: ExtraLinesData(
+              horizontalLines: [
+                HorizontalLine(
+                  y: 0,
+                  color: const Color(0xFF64748B),
+                  strokeWidth: 1.2,
+                  dashArray: [6, 4],
+                ),
+              ],
+            ),
+            lineBarsData: [
+              LineChartBarData(
+                spots: spots,
+                isCurved: false,
+                barWidth: 3,
+                color: lineColor,
+                dotData: FlDotData(
+                  show: true,
+                  getDotPainter:
+                      (
+                        FlSpot spot,
+                        double percent,
+                        LineChartBarData barData,
+                        int index,
+                      ) {
+                        final bool improved = isPositiveImprovement
+                            ? spot.y >= 0
+                            : spot.y <= 0;
+                        return FlDotCirclePainter(
+                          radius: 4.5,
+                          color: improved
+                              ? const Color(0xFF15803D)
+                              : const Color(0xFFB42318),
+                          strokeWidth: 1.5,
+                          strokeColor: Colors.white,
+                        );
+                      },
+                ),
+                belowBarData: BarAreaData(show: false),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PerSessionBarChart extends StatelessWidget {
+  const _PerSessionBarChart({required this.points, required this.metric});
+
+  final List<SessionAggregatePoint> points;
+  final PerSessionTrendMetric metric;
+
+  double? _value(SessionAggregatePoint point) {
+    return switch (metric) {
+      PerSessionTrendMetric.duration => point.meanDuration,
+      PerSessionTrendMetric.variance => point.meanVariance,
+      PerSessionTrendMetric.rms => point.meanRms,
+    };
+  }
+
+  Color get _barColor => switch (metric) {
+    PerSessionTrendMetric.duration => const Color(0xFF0F766E),
+    PerSessionTrendMetric.variance => const Color(0xFFB45309),
+    PerSessionTrendMetric.rms => const Color(0xFF2563EB),
+  };
+
+  String get _metricUnit => switch (metric) {
+    PerSessionTrendMetric.duration => ' s',
+    PerSessionTrendMetric.variance => '°',
+    PerSessionTrendMetric.rms => '°',
+  };
+
+  String get _metricName => switch (metric) {
+    PerSessionTrendMetric.duration => 'Mean duration',
+    PerSessionTrendMetric.variance => 'Mean variance',
+    PerSessionTrendMetric.rms => 'Mean RMS',
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final List<double> validValues = points
+        .map(_value)
+        .whereType<double>()
+        .toList();
+    if (validValues.isEmpty) {
+      return const Text(
+        'Not enough data yet. Complete more sessions to view per-session trends.',
+      );
+    }
+    final double maxY = validValues.reduce(max);
+    final double chartMaxY = max(1.0, maxY * 1.25);
+
+    return SizedBox(
+      height: 280,
+      child: BarChart(
+        BarChartData(
+          alignment: BarChartAlignment.spaceAround,
+          minY: 0,
+          maxY: chartMaxY,
+          gridData: FlGridData(
+            drawVerticalLine: false,
+            horizontalInterval: max(1.0, chartMaxY / 4),
+            getDrawingHorizontalLine: (double value) =>
+                FlLine(color: const Color(0xFFE2E8F0), strokeWidth: 1),
+          ),
+          titlesData: FlTitlesData(
+            topTitles: const AxisTitles(
+              sideTitles: SideTitles(showTitles: false),
+            ),
+            rightTitles: const AxisTitles(
+              sideTitles: SideTitles(showTitles: false),
+            ),
+            leftTitles: AxisTitles(
+              sideTitles: SideTitles(
+                showTitles: true,
+                reservedSize: 42,
+                getTitlesWidget: (double value, TitleMeta meta) {
+                  return Text(
+                    value.toStringAsFixed(1),
+                    style: const TextStyle(fontSize: 11, color: Colors.black54),
+                  );
+                },
+              ),
+            ),
+            bottomTitles: AxisTitles(
+              sideTitles: SideTitles(
+                showTitles: true,
+                getTitlesWidget: (double value, TitleMeta meta) {
+                  return SideTitleWidget(
+                    meta: meta,
+                    space: 10,
+                    child: Text(
+                      'Session ${value.toInt()}',
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: Colors.black54,
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+          borderData: FlBorderData(show: false),
+          barTouchData: BarTouchData(
+            enabled: true,
+            touchTooltipData: BarTouchTooltipData(
+              getTooltipItem:
+                  (
+                    BarChartGroupData group,
+                    int groupIndex,
+                    BarChartRodData rod,
+                    int rodIndex,
+                  ) {
+                    final SessionAggregatePoint point = points[groupIndex];
+                    return BarTooltipItem(
+                      'Session ${point.trainingIndex}\n$_metricName ${rod.toY.toStringAsFixed(2)}$_metricUnit\nn=${point.count}',
+                      const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    );
+                  },
+            ),
+          ),
+          barGroups: points.map((SessionAggregatePoint point) {
+            final double barValue = _value(point) ?? 0;
+            return BarChartGroupData(
+              x: point.trainingIndex,
+              barRods: [
+                BarChartRodData(
+                  toY: barValue,
+                  color: _value(point) == null
+                      ? const Color(0xFFCBD5E1)
+                      : _barColor,
+                  width: 28,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+              ],
+            );
+          }).toList(),
+        ),
+      ),
+    );
+  }
+}
+
+class _AggregateStatsTable extends StatelessWidget {
+  const _AggregateStatsTable({required this.points, required this.metric});
+
+  final List<SessionAggregatePoint> points;
+  final PerSessionTrendMetric metric;
+
+  String get _metricTitle => switch (metric) {
+    PerSessionTrendMetric.duration => 'Duration',
+    PerSessionTrendMetric.variance => 'Variance',
+    PerSessionTrendMetric.rms => 'RMS',
+  };
+
+  double? _meanValue(SessionAggregatePoint point) {
+    return switch (metric) {
+      PerSessionTrendMetric.duration => point.meanDuration,
+      PerSessionTrendMetric.variance => point.meanVariance,
+      PerSessionTrendMetric.rms => point.meanRms,
+    };
+  }
+
+  double? _sdValue(SessionAggregatePoint point) {
+    return switch (metric) {
+      PerSessionTrendMetric.duration => point.sdDuration,
+      PerSessionTrendMetric.variance => point.sdVariance,
+      PerSessionTrendMetric.rms => point.sdRms,
+    };
+  }
+
+  String get _unit => switch (metric) {
+    PerSessionTrendMetric.duration => ' s',
+    PerSessionTrendMetric.variance => '°',
+    PerSessionTrendMetric.rms => '°',
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    return SectionPanel(
+      title: 'Aggregate Stats Table',
+      subtitle:
+          'Mean and sample SD for $_metricTitle, grouped by session index across study days.',
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: DataTable(
+          columns: const [
+            DataColumn(label: Text('Session')),
+            DataColumn(label: Text('Mean')),
+            DataColumn(label: Text('SD')),
+            DataColumn(label: Text('n')),
+          ],
+          rows: points.map((SessionAggregatePoint point) {
+            return DataRow(
+              cells: [
+                DataCell(Text('Session ${point.trainingIndex}')),
+                DataCell(Text(_formatMetricValue(_meanValue(point), _unit))),
+                DataCell(Text(_formatMetricValue(_sdValue(point), _unit))),
+                DataCell(Text('${point.count}')),
+              ],
+            );
+          }).toList(),
+        ),
+      ),
+    );
+  }
+}
+
+class SettingsScreen extends StatelessWidget {
+  const SettingsScreen({
+    super.key,
+    required this.snapshot,
+    required this.onRecalibrate,
+    required this.onReassessBaseline,
+    required this.onExportData,
+    required this.onSwitchUser,
+  });
+
+  final AppDashboardSnapshot snapshot;
+  final VoidCallback onRecalibrate;
+  final VoidCallback onReassessBaseline;
+  final VoidCallback onExportData;
+  final VoidCallback onSwitchUser;
+
+  @override
+  Widget build(BuildContext context) {
+    final FullCalibrationProfile? profile = snapshot.calibrationProfile;
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Settings')),
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SectionPanel(
+                title: 'User Profile',
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('User: ${snapshot.userInfo.name}'),
+                    const SizedBox(height: 6),
+                    Text('Participant ID: ${snapshot.userInfo.participantId}'),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Current target hold: ${profile?.targetHoldSec.toStringAsFixed(2) ?? '--'} s',
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Baseline maximum hold mean: ${profile?.baselineMaxHoldMeanSec.toStringAsFixed(2) ?? '--'} s',
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Active calibration profile: ${profile?.calibrationProfileId ?? 'None'}',
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 18),
+              SectionPanel(
+                title: 'Calibration Controls',
+                subtitle:
+                    'Use these controls only when you need to refresh the reusable model or baseline target.',
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    FilledButton.tonal(
+                      onPressed: onRecalibrate,
+                      child: const Text('Recalibrate'),
+                    ),
+                    const SizedBox(height: 10),
+                    OutlinedButton(
+                      onPressed: onReassessBaseline,
+                      child: const Text('Reassess Baseline'),
+                    ),
+                    const SizedBox(height: 10),
+                    OutlinedButton(
+                      onPressed: onExportData,
+                      child: const Text('Export Data'),
+                    ),
+                    const SizedBox(height: 10),
+                    FilledButton(
+                      onPressed: onSwitchUser,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFFB42318),
+                      ),
+                      child: const Text('Switch User'),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
@@ -1210,7 +4473,7 @@ class _UserRegistrationPageState extends State<UserRegistrationPage> {
     super.dispose();
   }
 
-  void _continue() {
+  Future<void> _continue() async {
     final String name = _nameController.text.trim();
     final String participantId = _participantIdController.text.trim();
     if (name.isEmpty || participantId.isEmpty) {
@@ -1222,10 +4485,35 @@ class _UserRegistrationPageState extends State<UserRegistrationPage> {
       return;
     }
 
-    Navigator.of(context).push(
+    final UserRegistration userInfo = UserRegistration(
+      name: name,
+      participantId: participantId,
+    );
+    await persistCurrentUserSession(
+      userInfo: userInfo,
+      fallbackRegisteredAt: DateTime.now(),
+    );
+    final PersistedUserSession? persistedSession =
+        await CurrentUserStore.loadCurrentUser();
+    final FullCalibrationProfile? existingProfile =
+        await CalibrationProfileStore.loadProfile(participantId);
+    if (!mounted) return;
+
+    if (existingProfile == null) {
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute<void>(
+          builder: (BuildContext context) =>
+              PredeterminedSetupPage(userInfo: userInfo),
+        ),
+      );
+      return;
+    }
+
+    Navigator.of(context).pushReplacement(
       MaterialPageRoute<void>(
-        builder: (BuildContext context) => CalibrationTimingPage(
-          userInfo: UserRegistration(name: name, participantId: participantId),
+        builder: (BuildContext context) => MainAppShell(
+          userInfo: userInfo,
+          registeredAt: persistedSession?.registeredAt ?? DateTime.now(),
         ),
       ),
     );
@@ -1235,7 +4523,7 @@ class _UserRegistrationPageState extends State<UserRegistrationPage> {
   Widget build(BuildContext context) {
     return GuidedPageScaffold(
       appBarTitle: 'Page 1: Registration',
-      stepLabel: 'Step 1 of 5',
+      stepLabel: 'Step 1 of 6',
       title: 'Register This Session',
       subtitle:
           'Collect the participant details first so every setup step and recorded CSV file stays tied to the correct user.',
@@ -1289,14 +4577,9 @@ class _UserRegistrationPageState extends State<UserRegistrationPage> {
 }
 
 class PredeterminedSetupPage extends StatefulWidget {
-  const PredeterminedSetupPage({
-    super.key,
-    required this.userInfo,
-    required this.calibrationResult,
-  });
+  const PredeterminedSetupPage({super.key, required this.userInfo});
 
   final UserRegistration userInfo;
-  final HoldCalibrationResult calibrationResult;
 
   @override
   State<PredeterminedSetupPage> createState() => _PredeterminedSetupPageState();
@@ -1328,7 +4611,7 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
   StreamSubscription<GyroscopeEvent>? _gyroscopeSub;
 
   final List<MaximumHoldTrialResult> _trials = [];
-  late RecorderSensitivitySettings _benchmarkSensitivity;
+  late MaximumHoldThresholdSettings _thresholdSettings;
 
   bool _isTesting = false;
   bool _trialActive = false;
@@ -1340,12 +4623,15 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
   String _fusionAxis = 'X';
   bool _invertFusionSign = false;
   String _statusMessage =
-      'Start Trial 1 when you are ready. Page 3 now uses the confirmed benchmark hold thresholds from Page 2.';
+      'Start Trial 1 when you are ready. The averaged result becomes the reusable baseline maximum-hold target for future training sessions.';
 
   DateTime? _holdCandidateStartedAt;
   int _holdCandidateGlitches = 0;
   DateTime? _holdExitStartedAt;
   DateTime? _trialStartedAt;
+  double? _trialBandCenterDeg;
+  double? _trialBandToleranceDeg;
+  double? _trialVarianceLimitDeg;
   double _currentTrialElapsedSeconds = 0.0;
   int? _pendingTrialNumber;
   double? _pendingMeasuredDurationSeconds;
@@ -1353,11 +4639,7 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
   @override
   void initState() {
     super.initState();
-    _fusionAxis = widget.calibrationResult.fusionAxis;
-    _invertFusionSign = widget.calibrationResult.invertFusionSign;
-    _benchmarkSensitivity = RecorderSensitivitySettings.fromCalibration(
-      widget.calibrationResult,
-    );
+    _thresholdSettings = MaximumHoldThresholdSettings.defaults();
     unawaited(
       _haptics.initialize().then((_) {
         if (mounted) setState(() {});
@@ -1445,14 +4727,6 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
     return (percent / 100.0).clamp(0.05, 1.0).toDouble();
   }
 
-  double get _holdEnterMinDeg => _benchmarkSensitivity.holdEnterMinDeg;
-
-  double get _holdEnterMaxDeg => _benchmarkSensitivity.holdEnterMaxDeg;
-
-  double get _holdExitMinDeg => _benchmarkSensitivity.holdExitMinDeg;
-
-  double get _holdExitMaxDeg => _benchmarkSensitivity.holdExitMaxDeg;
-
   double _reviewedTrialDurationSeconds() {
     return parsePositiveDouble(_trialReviewController.text);
   }
@@ -1503,6 +4777,38 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
     }
   }
 
+  Future<void> _openMaximumHoldThresholdSettings() async {
+    final MaximumHoldThresholdSettings? updatedSettings =
+        await showModalBottomSheet<MaximumHoldThresholdSettings>(
+          context: context,
+          isScrollControlled: true,
+          useSafeArea: true,
+          backgroundColor: Colors.white,
+          shape: const RoundedRectangleBorder(
+            borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+          ),
+          builder: (BuildContext _) =>
+              MaximumHoldThresholdSheet(initialSettings: _thresholdSettings),
+        );
+
+    if (updatedSettings != null && mounted) {
+      setState(() {
+        _thresholdSettings = updatedSettings;
+        _holdCandidateStartedAt = null;
+        _holdCandidateGlitches = 0;
+        _holdExitStartedAt = null;
+        _statusMessage = _trials.isEmpty
+            ? 'Maximum-hold thresholds updated. Start Trial 1 when you are ready.'
+            : 'Maximum-hold thresholds updated. New values will apply to the next trial.';
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Maximum-hold threshold settings updated.'),
+        ),
+      );
+    }
+  }
+
   Future<void> _startTest() async {
     if (_hasPendingTrialReview) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -1540,6 +4846,9 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
     _holdCandidateGlitches = 0;
     _holdExitStartedAt = null;
     _trialStartedAt = null;
+    _trialBandCenterDeg = null;
+    _trialBandToleranceDeg = null;
+    _trialVarianceLimitDeg = null;
     _trialActive = false;
     _isFinalizingMaximumHoldTrial = false;
     _currentTrialElapsedSeconds = 0.0;
@@ -1564,6 +4873,9 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
     _isTesting = false;
     _trialActive = false;
     _trialStartedAt = null;
+    _trialBandCenterDeg = null;
+    _trialBandToleranceDeg = null;
+    _trialVarianceLimitDeg = null;
     _holdCandidateStartedAt = null;
     _holdCandidateGlitches = 0;
     _holdExitStartedAt = null;
@@ -1638,6 +4950,9 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
     _holdCandidateGlitches = 0;
     _holdExitStartedAt = null;
     _trialStartedAt = null;
+    _trialBandCenterDeg = null;
+    _trialBandToleranceDeg = null;
+    _trialVarianceLimitDeg = null;
     _trialActive = false;
     _isTesting = false;
     _isMaximumThresholdComplete = false;
@@ -1664,27 +4979,35 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
 
     final DateTime now = DateTime.now();
     final double angleDeg = _signedAngleDeg;
+    final double angleMean = _tracker.recentMeanAngleDeg;
     final double angleVariance = _tracker.recentVarianceDeg;
+    final MaximumHoldThresholdSettings settings = _thresholdSettings;
     final bool flatEnough =
         _tracker.smoothedAngleVelocityDegS.abs() <=
-        _benchmarkSensitivity.holdEntryVelocityThresholdDegS;
+        settings.holdEntryVelocityThresholdDegS;
 
     if (_trialActive) {
       _currentTrialElapsedSeconds =
           now.difference(_trialStartedAt!).inMilliseconds / 1000.0;
       final bool insideBand =
-          angleDeg >= _holdExitMinDeg && angleDeg <= _holdExitMaxDeg;
-      final bool varianceOk =
-          angleVariance <= _benchmarkSensitivity.holdExitVarianceThresholdDeg;
+          angleDeg >= _trialBandCenterDeg! - _trialBandToleranceDeg! &&
+          angleDeg <= _trialBandCenterDeg! + _trialBandToleranceDeg!;
+      final bool varianceOk = angleVariance <= _trialVarianceLimitDeg!;
+      final double directionalDepartureDeg = angleMean - _trialBandCenterDeg!;
+      final double velocityDegS = _tracker.smoothedAngleVelocityDegS;
+      final bool movingAwayFromCenter =
+          directionalDepartureDeg.abs() >= settings.directionalExitDeltaDeg &&
+          velocityDegS.abs() >= settings.directionalExitVelocityThresholdDegS &&
+          directionalDepartureDeg.sign == velocityDegS.sign;
 
-      if (insideBand && varianceOk) {
+      if (insideBand && varianceOk && !movingAwayFromCenter) {
         _holdExitStartedAt = null;
         return;
       }
 
       _holdExitStartedAt ??= now;
       if (now.difference(_holdExitStartedAt!).inMilliseconds <
-          _benchmarkSensitivity.dropoutGraceMs) {
+          settings.holdExitRequiredMs) {
         return;
       }
 
@@ -1697,21 +5020,29 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
     if (_trials.length >= _requiredTrials) return;
 
     final bool candidateReady =
-        flatEnough &&
-        angleVariance <= _benchmarkSensitivity.holdVarianceThresholdDeg &&
-        angleDeg >= _holdEnterMinDeg &&
-        angleDeg <= _holdEnterMaxDeg;
+        flatEnough && angleVariance <= settings.candidateVarianceThresholdDeg;
     if (candidateReady) {
       _holdCandidateStartedAt ??= now;
       _holdCandidateGlitches = 0;
       if (now.difference(_holdCandidateStartedAt!).inMilliseconds >=
-          _benchmarkSensitivity.holdStableRequiredMs) {
+          settings.holdStableRequiredMs) {
         _trialActive = true;
         _trialStartedAt = now;
         _currentTrialElapsedSeconds = 0.0;
+        _trialBandCenterDeg = angleMean;
+        _trialBandToleranceDeg = max(
+          settings.bandToleranceFloorDeg,
+          angleVariance * settings.bandToleranceVarianceMultiplier +
+              settings.bandToleranceOffsetDeg,
+        );
+        _trialVarianceLimitDeg = max(
+          settings.varianceLimitFloorDeg,
+          angleVariance * settings.varianceLimitVarianceMultiplier +
+              settings.varianceLimitOffsetDeg,
+        );
         _holdExitStartedAt = null;
         _statusMessage =
-            'Trial $_nextTrialNumber active. Timing now uses the benchmark hold thresholds confirmed on Page 2.';
+            'Trial $_nextTrialNumber active. Minor micromovements are tolerated while you hold.';
         await _haptics.start(
           amplitude: _currentAmplitude(),
           pitchHz: _currentPitchHz(),
@@ -1745,8 +5076,8 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
       hapticAmplitude: _currentAmplitude(),
       hapticPitchHz: _currentPitchHz(),
       hapticPulsePeriodMs: pulsePeriodMsFromPitchHz(_currentPitchHz()),
-      fusionAxis: widget.calibrationResult.fusionAxis,
-      invertFusionSign: widget.calibrationResult.invertFusionSign,
+      fusionAxis: _fusionAxis,
+      invertFusionSign: _invertFusionSign,
       trials: List<MaximumHoldTrialResult>.from(_trials),
     );
   }
@@ -1788,16 +5119,18 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
       _isSetupConfirmed = true;
     });
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Page 3 maximum-hold settings confirmed.')),
+      const SnackBar(
+        content: Text('Baseline maximum-hold settings confirmed.'),
+      ),
     );
   }
 
-  void _goToFinalConfirmationPage() {
+  void _goToFullCalibrationPage() {
     if (!_isSetupConfirmed) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
-            'Confirm the Page 3 maximum-hold results before moving on.',
+            'Confirm the baseline maximum-hold results before moving on.',
           ),
         ),
       );
@@ -1809,10 +5142,9 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
 
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (BuildContext context) => FinalConfirmationPage(
+        builder: (BuildContext context) => CalibrationTimingPage(
           userInfo: widget.userInfo,
           setupResult: result,
-          calibrationResult: widget.calibrationResult,
         ),
       ),
     );
@@ -1849,30 +5181,81 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
     }
 
     return GuidedPageScaffold(
-      appBarTitle: 'Page 3: Maximum Hold Duration',
-      stepLabel: 'Step 3 of 5',
-      title: 'Determine Maximum Hold Duration',
+      appBarTitle: 'Page 2: Baseline Maximum Hold',
+      stepLabel: 'Step 2 of 6',
+      title: 'Baseline Maximum-Hold Assessment',
       subtitle:
-          'Use the confirmed Page 2 benchmark thresholds to measure 3 maximum breath-hold trials, review the computed target values, and confirm them before formal recording.',
+          'Run the one-time 3-trial maximum-hold assessment first. The average duration becomes the reusable baseline maximum hold time for future training sessions.',
       userInfo: widget.userInfo,
       children: [
         SectionPanel(
-          title: 'Confirmed Benchmark From Page 2',
+          title: 'Baseline Detection Setup',
           subtitle:
-              'These thresholds now control when Page 3 starts and ends each maximum-hold trial.',
+              'This one-time page uses its own hold-detection thresholds because the reusable full calibration profile has not been created yet.',
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Hold angle range: ${widget.calibrationResult.holdMinAngleDeg.toStringAsFixed(1)}° to ${widget.calibrationResult.holdMaxAngleDeg.toStringAsFixed(1)}°',
+                'Fusion axis: $_fusionAxis • Invert sign: ${_invertFusionSign ? 'Yes' : 'No'}',
               ),
               const SizedBox(height: 6),
               Text(
-                'Dropout controls: exit padding ${widget.calibrationResult.holdExitPaddingDeg.toStringAsFixed(2)}°, variance ${widget.calibrationResult.holdVarianceThresholdDeg.toStringAsFixed(2)}°, buffer ${widget.calibrationResult.dropoutGraceMs} ms',
+                'Entry rule: velocity <= ${_thresholdSettings.holdEntryVelocityThresholdDegS.toStringAsFixed(1)}°/s, variance <= ${_thresholdSettings.candidateVarianceThresholdDeg.toStringAsFixed(2)}°, stable for ${_thresholdSettings.holdStableRequiredMs} ms.',
               ),
               const SizedBox(height: 6),
               Text(
-                'Entry / re-entry velocity: ${widget.calibrationResult.holdEntryVelocityThresholdDegS.toStringAsFixed(1)}°/s / ${widget.calibrationResult.holdReentryVelocityThresholdDegS.toStringAsFixed(1)}°/s',
+                'Exit rule: end the trial after ${_thresholdSettings.holdExitRequiredMs} ms outside hold, or sooner if the angle drifts ${_thresholdSettings.directionalExitDeltaDeg.toStringAsFixed(1)}° away from the hold center with clear exit motion.',
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: DropdownButtonFormField<String>(
+                      initialValue: _fusionAxis,
+                      decoration: const InputDecoration(
+                        labelText: 'Fusion axis',
+                      ),
+                      items: const [
+                        DropdownMenuItem(value: 'X', child: Text('X')),
+                        DropdownMenuItem(value: 'Y', child: Text('Y')),
+                        DropdownMenuItem(value: 'Z', child: Text('Z')),
+                      ],
+                      onChanged:
+                          _isTesting ||
+                              _trials.isNotEmpty ||
+                              _hasPendingTrialReview
+                          ? null
+                          : (String? value) {
+                              if (value == null) return;
+                              setState(() => _fusionAxis = value);
+                            },
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Invert sign'),
+                      value: _invertFusionSign,
+                      onChanged:
+                          _isTesting ||
+                              _trials.isNotEmpty ||
+                              _hasPendingTrialReview
+                          ? null
+                          : (bool value) {
+                              setState(() => _invertFusionSign = value);
+                            },
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: _isTesting || _hasPendingTrialReview
+                    ? null
+                    : _openMaximumHoldThresholdSettings,
+                icon: const Icon(Icons.tune),
+                label: const Text('Adjust Baseline Thresholds'),
               ),
             ],
           ),
@@ -1881,7 +5264,7 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
         SectionPanel(
           title: 'Maximum Breath-Hold Test',
           subtitle:
-              'Each Start Trial begins one trial only. The timer runs only while the confirmed Page 2 hold benchmark remains valid.',
+              'Each Start Trial begins one trial only. The timer runs only while this baseline detector considers the hold stable enough.',
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -1914,13 +5297,17 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
                 ],
               ),
               const SizedBox(height: 14),
-              Text(
-                'Benchmark hold band: ${_holdEnterMinDeg.toStringAsFixed(1)}° to ${_holdEnterMaxDeg.toStringAsFixed(1)}° to enter, and ${_holdExitMinDeg.toStringAsFixed(1)}° to ${_holdExitMaxDeg.toStringAsFixed(1)}° to remain in hold.',
-                style: TextStyle(
-                  fontSize: 13,
-                  color: Colors.black.withValues(alpha: 0.62),
+              if (_trialActive &&
+                  _trialBandCenterDeg != null &&
+                  _trialBandToleranceDeg != null &&
+                  _trialVarianceLimitDeg != null)
+                Text(
+                  'Active hold band: ${(_trialBandCenterDeg! - _trialBandToleranceDeg!).toStringAsFixed(1)}° to ${(_trialBandCenterDeg! + _trialBandToleranceDeg!).toStringAsFixed(1)}° • variance limit ${_trialVarianceLimitDeg!.toStringAsFixed(2)}°',
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: Colors.black.withValues(alpha: 0.62),
+                  ),
                 ),
-              ),
               const SizedBox(height: 16),
               Row(
                 children: [
@@ -2066,7 +5453,7 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
         SectionPanel(
           title: 'Review Computed Target and Haptic Settings',
           subtitle:
-              'The target defaults to 70% of the averaged maximum hold duration. You can manually adjust these values, then confirm Page 3 before formal recording.',
+              'The target defaults to 70% of the averaged maximum hold duration. You can manually adjust these reusable practice settings before moving into full calibration.',
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -2084,7 +5471,7 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
                 decoration: const InputDecoration(
                   labelText: 'Target percentage (%)',
                   helperText:
-                      'Default is 70% of the averaged maximum hold duration',
+                      'Default is 70% of the averaged baseline maximum hold duration',
                 ),
               ),
               const SizedBox(height: 12),
@@ -2139,8 +5526,8 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
                     : null,
                 child: Text(
                   _isSetupConfirmed
-                      ? 'Page 3 Results Confirmed'
-                      : 'Confirm Page 3 Results',
+                      ? 'Baseline Results Confirmed'
+                      : 'Confirm Baseline Results',
                 ),
               ),
             ],
@@ -2154,9 +5541,9 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
                   _trials.length == _requiredTrials &&
                   !_isFinalizingMaximumHoldTrial &&
                   !_hasPendingTrialReview
-              ? _goToFinalConfirmationPage
+              ? _goToFullCalibrationPage
               : null,
-          child: const Text('Go to Final Confirmation'),
+          child: const Text('Go to Page 3: Full Calibration'),
         ),
       ],
     );
@@ -2207,6 +5594,8 @@ class _MaximumHoldThresholdSheetState extends State<MaximumHoldThresholdSheet> {
   late final TextEditingController _holdExitController;
   late final TextEditingController _entryVelocityController;
   late final TextEditingController _varianceController;
+  late final TextEditingController _directionalExitDeltaController;
+  late final TextEditingController _directionalExitVelocityController;
   late final TextEditingController _bandFloorController;
   late final TextEditingController _bandMultiplierController;
   late final TextEditingController _bandOffsetController;
@@ -2230,6 +5619,12 @@ class _MaximumHoldThresholdSheetState extends State<MaximumHoldThresholdSheet> {
     );
     _varianceController = TextEditingController(
       text: baseline.candidateVarianceThresholdDeg.toStringAsFixed(2),
+    );
+    _directionalExitDeltaController = TextEditingController(
+      text: baseline.directionalExitDeltaDeg.toStringAsFixed(2),
+    );
+    _directionalExitVelocityController = TextEditingController(
+      text: baseline.directionalExitVelocityThresholdDegS.toStringAsFixed(2),
     );
     _bandFloorController = TextEditingController(
       text: baseline.bandToleranceFloorDeg.toStringAsFixed(2),
@@ -2257,6 +5652,8 @@ class _MaximumHoldThresholdSheetState extends State<MaximumHoldThresholdSheet> {
     _holdExitController.dispose();
     _entryVelocityController.dispose();
     _varianceController.dispose();
+    _directionalExitDeltaController.dispose();
+    _directionalExitVelocityController.dispose();
     _bandFloorController.dispose();
     _bandMultiplierController.dispose();
     _bandOffsetController.dispose();
@@ -2299,6 +5696,11 @@ class _MaximumHoldThresholdSheetState extends State<MaximumHoldThresholdSheet> {
         .toStringAsFixed(1);
     _varianceController.text = defaults.candidateVarianceThresholdDeg
         .toStringAsFixed(2);
+    _directionalExitDeltaController.text = defaults.directionalExitDeltaDeg
+        .toStringAsFixed(2);
+    _directionalExitVelocityController.text = defaults
+        .directionalExitVelocityThresholdDegS
+        .toStringAsFixed(2);
     _bandFloorController.text = defaults.bandToleranceFloorDeg.toStringAsFixed(
       2,
     );
@@ -2335,6 +5737,14 @@ class _MaximumHoldThresholdSheetState extends State<MaximumHoldThresholdSheet> {
             candidateVarianceThresholdDeg: _parsePositiveDouble(
               _varianceController.text,
               'Entry variance threshold',
+            ),
+            directionalExitDeltaDeg: _parsePositiveDouble(
+              _directionalExitDeltaController.text,
+              'Directional exit delta',
+            ),
+            directionalExitVelocityThresholdDegS: _parsePositiveDouble(
+              _directionalExitVelocityController.text,
+              'Directional exit velocity threshold',
             ),
             bandToleranceFloorDeg: _parsePositiveDouble(
               _bandFloorController.text,
@@ -2427,6 +5837,18 @@ class _MaximumHoldThresholdSheetState extends State<MaximumHoldThresholdSheet> {
                   'Lower values require less angle fluctuation before hold starts.',
             ),
             _SheetNumberField(
+              controller: _directionalExitDeltaController,
+              label: 'Directional exit delta (deg)',
+              helper:
+                  'How far the live angle can drift away from the hold center before exhale-like departure starts ending the trial.',
+            ),
+            _SheetNumberField(
+              controller: _directionalExitVelocityController,
+              label: 'Directional exit velocity (deg/s)',
+              helper:
+                  'How strong the away-from-hold motion must be before the trial ends early.',
+            ),
+            _SheetNumberField(
               controller: _bandFloorController,
               label: 'Minimum hold band tolerance (deg)',
               helper: 'The smallest hold band allowed once a trial starts.',
@@ -2494,9 +5916,14 @@ class _MaximumHoldThresholdSheetState extends State<MaximumHoldThresholdSheet> {
 }
 
 class CalibrationTimingPage extends StatefulWidget {
-  const CalibrationTimingPage({super.key, required this.userInfo});
+  const CalibrationTimingPage({
+    super.key,
+    required this.userInfo,
+    required this.setupResult,
+  });
 
   final UserRegistration userInfo;
+  final PredeterminedSetupResult setupResult;
 
   @override
   State<CalibrationTimingPage> createState() => _CalibrationTimingPageState();
@@ -2534,13 +5961,19 @@ class _CalibrationTimingPageState extends State<CalibrationTimingPage> {
 
   CalibrationStage _stage = CalibrationStage.idle;
   DateTime? _stageStartedAt;
+  final List<double> _currentInhaleSamplesDeg = [];
   final List<double> _currentHoldSamplesDeg = [];
+  final List<double> _currentExhaleSamplesDeg = [];
   final List<TrialHoldStats> _trialResults = [];
+  final List<double> _trialRestCenters = [];
   HoldCalibrationResult? _calibrationResult;
+  FullCalibrationProfile? _savedCalibrationProfile;
 
   @override
   void initState() {
     super.initState();
+    _fusionAxis = widget.setupResult.fusionAxis;
+    _invertFusionSign = widget.setupResult.invertFusionSign;
     unawaited(_initializeCalibrationSpeech());
   }
 
@@ -2657,9 +6090,13 @@ class _CalibrationTimingPageState extends State<CalibrationTimingPage> {
     _stage = CalibrationStage.inhale;
     _stageStartedAt = DateTime.now();
     _stageSecondsRemaining = _inhaleSeconds;
+    _currentInhaleSamplesDeg.clear();
     _currentHoldSamplesDeg.clear();
+    _currentExhaleSamplesDeg.clear();
     _trialResults.clear();
+    _trialRestCenters.clear();
     _calibrationResult = null;
+    _savedCalibrationProfile = null;
     _isBenchmarkConfirmed = false;
 
     setState(() {
@@ -2700,6 +6137,22 @@ class _CalibrationTimingPageState extends State<CalibrationTimingPage> {
     }
   }
 
+  List<double> _extractRestReferenceSamples({
+    required List<double> inhaleSamples,
+    required List<double> exhaleSamples,
+  }) {
+    final int inhaleCount = max(5, inhaleSamples.length ~/ 4);
+    final int exhaleCount = max(5, exhaleSamples.length ~/ 3);
+    final List<double> samples = <double>[];
+    samples.addAll(inhaleSamples.take(inhaleCount));
+    if (exhaleSamples.length <= exhaleCount) {
+      samples.addAll(exhaleSamples);
+    } else {
+      samples.addAll(exhaleSamples.sublist(exhaleSamples.length - exhaleCount));
+    }
+    return samples;
+  }
+
   Future<void> _advanceCalibration() async {
     if (!_isCalibrating || _stageStartedAt == null) return;
 
@@ -2712,8 +6165,19 @@ class _CalibrationTimingPageState extends State<CalibrationTimingPage> {
       CalibrationStage.complete => 0,
     };
 
-    if (_stage == CalibrationStage.hold) {
-      _currentHoldSamplesDeg.add(_signedAngleDeg);
+    switch (_stage) {
+      case CalibrationStage.inhale:
+        _currentInhaleSamplesDeg.add(_signedAngleDeg);
+        break;
+      case CalibrationStage.hold:
+        _currentHoldSamplesDeg.add(_signedAngleDeg);
+        break;
+      case CalibrationStage.exhale:
+        _currentExhaleSamplesDeg.add(_signedAngleDeg);
+        break;
+      case CalibrationStage.idle:
+      case CalibrationStage.complete:
+        break;
     }
 
     final double elapsedSeconds =
@@ -2748,9 +6212,21 @@ class _CalibrationTimingPageState extends State<CalibrationTimingPage> {
         _stage = CalibrationStage.exhale;
         _stageStartedAt = now;
         _stageSecondsRemaining = _exhaleSeconds;
+        _currentExhaleSamplesDeg.clear();
         unawaited(_announceCalibrationStage(_stage));
         return;
       case CalibrationStage.exhale:
+        final List<double> restReferenceSamples = _extractRestReferenceSamples(
+          inhaleSamples: _currentInhaleSamplesDeg,
+          exhaleSamples: _currentExhaleSamplesDeg,
+        );
+        if (restReferenceSamples.length < 5) {
+          await _stopCalibrationWithMessage(
+            'Trial $_currentTrial did not collect enough resting data.',
+          );
+          return;
+        }
+        _trialRestCenters.add(meanOf(restReferenceSamples));
         if (_currentTrial >= _requiredTrials) {
           await _finishCalibration();
         } else {
@@ -2758,6 +6234,9 @@ class _CalibrationTimingPageState extends State<CalibrationTimingPage> {
           _stage = CalibrationStage.inhale;
           _stageStartedAt = now;
           _stageSecondsRemaining = _inhaleSeconds;
+          _currentInhaleSamplesDeg.clear();
+          _currentHoldSamplesDeg.clear();
+          _currentExhaleSamplesDeg.clear();
           unawaited(_announceCalibrationStage(_stage));
         }
         return;
@@ -2784,7 +6263,8 @@ class _CalibrationTimingPageState extends State<CalibrationTimingPage> {
   Future<void> _finishCalibration() async {
     await _stopSensors();
     await _calibrationTts.stop();
-    if (_trialResults.length != _requiredTrials) {
+    if (_trialResults.length != _requiredTrials ||
+        _trialRestCenters.length != _requiredTrials) {
       await _stopCalibrationWithMessage(
         'Complete all 3 calibration trials first.',
       );
@@ -2801,6 +6281,7 @@ class _CalibrationTimingPageState extends State<CalibrationTimingPage> {
             .map((trial) => trial.maxAngleDeg)
             .reduce((a, b) => a + b) /
         _trialResults.length;
+    final double averageRestCenter = meanOf(_trialRestCenters);
     final double averageStdDev =
         _trialResults.map((trial) => trial.stdDevDeg).reduce((a, b) => a + b) /
         _trialResults.length;
@@ -2843,6 +6324,12 @@ class _CalibrationTimingPageState extends State<CalibrationTimingPage> {
         invertFusionSign: _invertFusionSign,
         trials: List<TrialHoldStats>.from(_trialResults),
       );
+      _savedCalibrationProfile = buildFullCalibrationProfile(
+        userInfo: widget.userInfo,
+        setupResult: widget.setupResult,
+        calibrationResult: _calibrationResult!,
+        fullCalibrationRestCenter: averageRestCenter,
+      );
     });
   }
 
@@ -2863,7 +6350,7 @@ class _CalibrationTimingPageState extends State<CalibrationTimingPage> {
           _calibrationResult!,
         ),
         calibrationResult: _calibrationResult!,
-        title: 'Page 2 Benchmark Threshold Review',
+        title: 'Page 3 Full Calibration Threshold Review',
         subtitle:
             'Review the automatically estimated hold-triggering settings before moving to Page 3. The top controls most strongly affect hold dropout and vibration stability.',
         applyLabel: 'Apply Benchmark Thresholds',
@@ -2911,25 +6398,38 @@ class _CalibrationTimingPageState extends State<CalibrationTimingPage> {
     );
   }
 
-  void _goToMaximumHoldPage() {
-    if (_calibrationResult == null || !_isBenchmarkConfirmed) {
+  Future<void> _completeInitialSetup() async {
+    if (_calibrationResult == null ||
+        !_isBenchmarkConfirmed ||
+        _savedCalibrationProfile == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
-            'Review and confirm the benchmark thresholds before moving to Page 3.',
+            'Review and confirm the full calibration thresholds before starting practice.',
           ),
         ),
       );
       return;
     }
 
-    Navigator.of(context).push(
+    final FullCalibrationProfile profile = _savedCalibrationProfile!;
+    await CalibrationProfileStore.saveProfile(profile);
+    await persistCurrentUserSession(
+      userInfo: widget.userInfo,
+      fallbackRegisteredAt: profile.createdAt,
+    );
+    final PersistedUserSession? persistedSession =
+        await CurrentUserStore.loadCurrentUser();
+    if (!mounted) return;
+
+    Navigator.of(context).pushAndRemoveUntil(
       MaterialPageRoute<void>(
-        builder: (BuildContext context) => PredeterminedSetupPage(
+        builder: (BuildContext context) => MainAppShell(
           userInfo: widget.userInfo,
-          calibrationResult: _calibrationResult!,
+          registeredAt: persistedSession?.registeredAt ?? profile.createdAt,
         ),
       ),
+      (Route<dynamic> route) => false,
     );
   }
 
@@ -2939,13 +6439,34 @@ class _CalibrationTimingPageState extends State<CalibrationTimingPage> {
         _estimatedSensitivitySettings;
 
     return GuidedPageScaffold(
-      appBarTitle: 'Page 2: Benchmark Calibration',
-      stepLabel: 'Step 2 of 5',
-      title: 'Calibrate The Hold Benchmark',
+      appBarTitle: 'Page 3: Full Calibration',
+      stepLabel: 'Step 3 of 6',
+      title: 'Build The Reusable Full Calibration Profile',
       subtitle:
-          'Run the inhale, hold, and exhale timing trials first. Then review the estimated hold-triggering parameters, especially the dropout-sensitive values, before moving to maximum-hold testing.',
+          'Run 2 to 3 inhale-hold-exhale trials to estimate the participant-specific rest-to-hold motion pattern and the reusable hold stability model that later sessions can align to quickly.',
       userInfo: widget.userInfo,
       children: [
+        SectionPanel(
+          title: 'Page 2 Baseline Summary',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Baseline maximum hold: ${formatSeconds(widget.setupResult.averageMaximumHoldSeconds)}',
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Practice target: ${formatSeconds(widget.setupResult.targetHoldSeconds)}'
+                ' (${(widget.setupResult.targetHoldRatio * 100).toStringAsFixed(1)}%)',
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Reusable haptics: amplitude ${widget.setupResult.hapticAmplitude}, pitch ${widget.setupResult.hapticPitchHz.toStringAsFixed(1)} Hz',
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
         SectionPanel(
           title: 'Calibration Timing',
           subtitle:
@@ -3103,12 +6624,18 @@ class _CalibrationTimingPageState extends State<CalibrationTimingPage> {
           ),
           const SizedBox(height: 16),
           SectionPanel(
-            title: 'Estimated Benchmark Thresholds',
+            title: 'Estimated Reusable Full Calibration Profile',
             subtitle:
-                'These automatically estimated values will feed Page 3 maximum-hold testing and the final recorder settings after you confirm them.',
+                'These automatically estimated values will be saved as the reusable full calibration profile and reused by later quick alignment sessions.',
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                if (_trialRestCenters.isNotEmpty) ...[
+                  Text(
+                    'Rest center: ${meanOf(_trialRestCenters).toStringAsFixed(1)}°',
+                  ),
+                  const SizedBox(height: 6),
+                ],
                 Text(
                   'Hold angle range: ${_calibrationResult!.holdMinAngleDeg.toStringAsFixed(1)}° to ${_calibrationResult!.holdMaxAngleDeg.toStringAsFixed(1)}°',
                 ),
@@ -3144,8 +6671,8 @@ class _CalibrationTimingPageState extends State<CalibrationTimingPage> {
                         onPressed: _confirmBenchmarkCalibration,
                         child: Text(
                           _isBenchmarkConfirmed
-                              ? 'Benchmark Confirmed'
-                              : 'Confirm Benchmark',
+                              ? 'Full Calibration Confirmed'
+                              : 'Confirm Full Calibration',
                         ),
                       ),
                     ),
@@ -3157,9 +6684,609 @@ class _CalibrationTimingPageState extends State<CalibrationTimingPage> {
         ],
         const SizedBox(height: 16),
         FilledButton(
-          onPressed: _isBenchmarkConfirmed ? _goToMaximumHoldPage : null,
-          child: const Text('Go to Page 3: Maximum Hold Duration'),
+          onPressed: _isBenchmarkConfirmed ? _completeInitialSetup : null,
+          child: const Text('Save Profile and Continue to Alignment'),
         ),
+      ],
+    );
+  }
+}
+
+class SessionAlignmentPage extends StatefulWidget {
+  const SessionAlignmentPage({
+    super.key,
+    required this.userInfo,
+    required this.calibrationProfile,
+  });
+
+  final UserRegistration userInfo;
+  final FullCalibrationProfile calibrationProfile;
+
+  @override
+  State<SessionAlignmentPage> createState() => _SessionAlignmentPageState();
+}
+
+class _SessionAlignmentPageState extends State<SessionAlignmentPage> {
+  static const Duration _samplePeriod = Duration(milliseconds: 10);
+
+  final FusedAngleTracker _tracker = FusedAngleTracker();
+  final TextEditingController _restSecondsController = TextEditingController(
+    text: '4',
+  );
+  final TextEditingController _anchorSecondsController = TextEditingController(
+    text: '6',
+  );
+
+  StreamSubscription<AccelerometerEvent>? _accelerometerSub;
+  StreamSubscription<GyroscopeEvent>? _gyroscopeSub;
+
+  late final PredeterminedSetupResult _setupResult;
+  late final HoldCalibrationResult _calibrationTemplate;
+  late final AlignmentValidationSettings _validationSettings;
+  late final String _sessionId;
+
+  bool _collectAnchorHold = false;
+  bool _isRunning = false;
+  bool _requiresFullRecalibration = false;
+  SessionAlignmentStage _stage = SessionAlignmentStage.idle;
+  int _stageSecondsRemaining = 0;
+  int _failedAlignmentAttempts = 0;
+  int _restSeconds = 4;
+  int _anchorSeconds = 6;
+  int? _trainingIndex;
+  DateTime? _stageStartedAt;
+  SessionAlignmentProfile? _alignmentProfile;
+  HoldCalibrationResult? _sessionCalibrationResult;
+  final List<double> _restSamplesDeg = <double>[];
+  final List<double> _anchorSamplesDeg = <double>[];
+  String _statusMessage = 'Checking phone placement and posture...';
+
+  @override
+  void initState() {
+    super.initState();
+    _setupResult = buildSetupResultFromProfile(widget.calibrationProfile);
+    _calibrationTemplate = buildCalibrationTemplateFromProfile(
+      widget.calibrationProfile,
+    );
+    _validationSettings = AlignmentValidationSettings.defaultsFor(
+      widget.calibrationProfile,
+    );
+    _sessionId = 'sess_${DateTime.now().millisecondsSinceEpoch}';
+    unawaited(_prepareTrainingIndex());
+  }
+
+  @override
+  void dispose() {
+    _restSecondsController.dispose();
+    _anchorSecondsController.dispose();
+    unawaited(_stopSensors());
+    super.dispose();
+  }
+
+  double get _signedAngleDeg =>
+      _tracker.signedAngleDeg(widget.calibrationProfile.invertFusionSign);
+
+  Future<void> _prepareTrainingIndex() async {
+    final int trainingIndex = await CalibrationProfileStore.nextTrainingIndex(
+      userId: widget.userInfo.participantId,
+      day: dayStamp(DateTime.now()),
+    );
+    if (!mounted) return;
+    setState(() => _trainingIndex = trainingIndex);
+  }
+
+  int _parsePositiveInt(TextEditingController controller, String label) {
+    final int? parsed = int.tryParse(controller.text.trim());
+    if (parsed == null || parsed <= 0) {
+      throw FormatException('$label must be a positive whole number.');
+    }
+    return parsed;
+  }
+
+  Future<void> _startSensors() async {
+    await _stopSensors();
+    _accelerometerSub = accelerometerEventStream(samplingPeriod: _samplePeriod)
+        .listen(
+          _tracker.updateAccelerometer,
+          onError: (Object error) =>
+              debugPrint('Alignment accelerometer error: $error'),
+          cancelOnError: true,
+        );
+    _gyroscopeSub = gyroscopeEventStream(samplingPeriod: _samplePeriod).listen(
+      (GyroscopeEvent event) async {
+        if (!_isRunning) return;
+
+        _tracker.updateGyroscope(
+          event: event,
+          fusionAxis: widget.calibrationProfile.fusionAxis,
+          invertSign: widget.calibrationProfile.invertFusionSign,
+        );
+        await _advanceAlignment();
+
+        if (mounted) {
+          setState(() {});
+        }
+      },
+      onError: (Object error) =>
+          debugPrint('Alignment gyroscope error: $error'),
+      cancelOnError: true,
+    );
+  }
+
+  Future<void> _stopSensors() async {
+    await _accelerometerSub?.cancel();
+    await _gyroscopeSub?.cancel();
+    _accelerometerSub = null;
+    _gyroscopeSub = null;
+  }
+
+  Future<void> _startAlignment() async {
+    try {
+      _restSeconds = _parsePositiveInt(_restSecondsController, 'Rest window');
+      _anchorSeconds = _parsePositiveInt(
+        _anchorSecondsController,
+        'Short hold check window',
+      );
+    } on FormatException catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(error.message)));
+      return;
+    }
+
+    if (_trainingIndex == null) {
+      await _prepareTrainingIndex();
+      if (!mounted) return;
+      if (_trainingIndex == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Training index is still loading. Please try again.'),
+          ),
+        );
+        return;
+      }
+    }
+
+    _tracker.reset();
+    _restSamplesDeg.clear();
+    _anchorSamplesDeg.clear();
+
+    setState(() {
+      _alignmentProfile = null;
+      _sessionCalibrationResult = null;
+      _requiresFullRecalibration = false;
+      _isRunning = true;
+      _stage = SessionAlignmentStage.rest;
+      _stageStartedAt = DateTime.now();
+      _stageSecondsRemaining = _restSeconds;
+      _statusMessage = 'Checking phone placement and posture...';
+    });
+
+    await _startSensors();
+  }
+
+  Future<void> _advanceAlignment() async {
+    if (!_isRunning || _stageStartedAt == null) return;
+
+    final DateTime now = DateTime.now();
+    final int stageDuration = switch (_stage) {
+      SessionAlignmentStage.rest => _restSeconds,
+      SessionAlignmentStage.anchorHold => _anchorSeconds,
+      SessionAlignmentStage.evaluating => 0,
+      SessionAlignmentStage.complete => 0,
+      SessionAlignmentStage.idle => 0,
+    };
+
+    switch (_stage) {
+      case SessionAlignmentStage.rest:
+        _restSamplesDeg.add(_signedAngleDeg);
+        break;
+      case SessionAlignmentStage.anchorHold:
+        _anchorSamplesDeg.add(_signedAngleDeg);
+        break;
+      case SessionAlignmentStage.evaluating:
+      case SessionAlignmentStage.complete:
+      case SessionAlignmentStage.idle:
+        break;
+    }
+
+    final double elapsedSeconds =
+        now.difference(_stageStartedAt!).inMilliseconds / 1000.0;
+    _stageSecondsRemaining = max(0, stageDuration - elapsedSeconds.ceil());
+    if (elapsedSeconds < stageDuration) return;
+
+    if (_stage == SessionAlignmentStage.rest && _collectAnchorHold) {
+      _stage = SessionAlignmentStage.anchorHold;
+      _stageStartedAt = now;
+      _stageSecondsRemaining = _anchorSeconds;
+      _statusMessage =
+          'Collecting one short hold check so the session thresholds can be shifted safely.';
+      return;
+    }
+
+    await _evaluateAlignment();
+  }
+
+  String _alignmentFailureMessage(String reason) {
+    switch (reason) {
+      case 'rest_signal_unstable':
+        return 'Resting signal was too unstable. Please relax and retry.';
+      case 'anchor_hold_unstable':
+        return 'The short hold check was too unstable. Please reposition the phone and retry.';
+      case 'rest_to_hold_delta_too_small':
+        return 'The current hold angle changed too little compared with the saved profile.';
+      case 'rest_to_hold_delta_too_large':
+        return 'The current hold angle changed too much compared with the saved profile.';
+      case 'phone_position_mismatch':
+        return 'Phone placement or posture appears different. Please reposition the phone and try again.';
+      case 'requires_full_recalibration':
+        return 'Full recalibration required.';
+      case 'missing_signal':
+      default:
+        return 'Signal quality was not usable. Please retry the alignment check.';
+    }
+  }
+
+  Future<void> _evaluateAlignment() async {
+    await _stopSensors();
+    final DateTime alignmentTimestamp = DateTime.now();
+    final int trainingIndex = _trainingIndex ?? 1;
+    final int failureOrdinal = _failedAlignmentAttempts + 1;
+
+    setState(() {
+      _isRunning = false;
+      _stage = SessionAlignmentStage.evaluating;
+      _stageSecondsRemaining = 0;
+      _statusMessage = 'Checking phone placement and posture...';
+    });
+
+    final SessionAlignmentOutcome outcome = SessionAlignmentEngine.evaluate(
+      calibrationProfile: widget.calibrationProfile,
+      userId: widget.userInfo.participantId,
+      sessionId: _sessionId,
+      day: dayStamp(alignmentTimestamp),
+      trainingIndex: trainingIndex,
+      alignmentTimestamp: alignmentTimestamp,
+      restSamplesDeg: List<double>.from(_restSamplesDeg),
+      anchorSamplesDeg: List<double>.from(_anchorSamplesDeg),
+      collectAnchorHold: _collectAnchorHold,
+      validationSettings: _validationSettings,
+      repeatedFailureCount: failureOrdinal,
+    );
+    await CalibrationProfileStore.appendAlignmentProfile(outcome.profile);
+
+    if (!mounted) return;
+    final bool passed = outcome.profile.alignmentPassed;
+    final HoldCalibrationResult? sessionCalibration = passed
+        ? buildSessionCalibrationResult(
+            calibrationProfile: widget.calibrationProfile,
+            alignmentProfile: outcome.profile,
+            calibrationTemplate: _calibrationTemplate,
+          )
+        : null;
+
+    setState(() {
+      _stage = SessionAlignmentStage.complete;
+      _alignmentProfile = outcome.profile;
+      _sessionCalibrationResult = sessionCalibration;
+      _requiresFullRecalibration = outcome.requiresFullRecalibration;
+      if (passed) {
+        _statusMessage = 'Alignment complete. Starting practice.';
+      } else {
+        _failedAlignmentAttempts = failureOrdinal;
+        _statusMessage = _alignmentFailureMessage(
+          outcome.profile.alignmentFailureReason,
+        );
+      }
+    });
+
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(_statusMessage)));
+  }
+
+  void _goToFinalConfirmation() {
+    if (_alignmentProfile == null ||
+        !_alignmentProfile!.alignmentPassed ||
+        _sessionCalibrationResult == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Complete the alignment check successfully first.'),
+        ),
+      );
+      return;
+    }
+
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (BuildContext context) => FinalConfirmationPage(
+          userInfo: widget.userInfo,
+          setupResult: _setupResult,
+          calibrationResult: _sessionCalibrationResult!,
+          calibrationProfile: widget.calibrationProfile,
+          alignmentProfile: _alignmentProfile!,
+        ),
+      ),
+    );
+  }
+
+  void _goToFullRecalibration() {
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute<void>(
+        builder: (BuildContext context) => CalibrationTimingPage(
+          userInfo: widget.userInfo,
+          setupResult: _setupResult,
+        ),
+      ),
+    );
+  }
+
+  String _stageTitle(SessionAlignmentStage stage) {
+    switch (stage) {
+      case SessionAlignmentStage.rest:
+        return 'REST BASELINE';
+      case SessionAlignmentStage.anchorHold:
+        return 'SHORT HOLD CHECK';
+      case SessionAlignmentStage.evaluating:
+        return 'EVALUATING';
+      case SessionAlignmentStage.complete:
+        return 'COMPLETE';
+      case SessionAlignmentStage.idle:
+        return 'READY';
+    }
+  }
+
+  String _stageInstruction(SessionAlignmentStage stage) {
+    switch (stage) {
+      case SessionAlignmentStage.rest:
+        return 'Rest baseline means: keep the phone where it is, relax your chest, and breathe normally for a few seconds.';
+      case SessionAlignmentStage.anchorHold:
+        return 'Short hold check means: do one brief comfortable hold so the app can verify today’s hold angle against the saved profile.';
+      case SessionAlignmentStage.evaluating:
+        return 'Validating the current session against the saved full calibration profile.';
+      case SessionAlignmentStage.complete:
+        return _statusMessage;
+      case SessionAlignmentStage.idle:
+        return 'Start with a short rest baseline. Add one short hold check only if you want extra placement verification.';
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final SessionAlignmentProfile? alignment = _alignmentProfile;
+    final HoldCalibrationResult? sessionCalibration = _sessionCalibrationResult;
+
+    return GuidedPageScaffold(
+      appBarTitle: 'Pre-Session Alignment',
+      stepLabel: 'Step 4 of 6',
+      title: 'Check Phone Placement And Posture',
+      subtitle:
+          'Before each practice session, do one short placement check. The app first records a relaxed resting baseline, and can optionally verify one brief hold before shifting the saved thresholds for today.',
+      userInfo: widget.userInfo,
+      children: [
+        SectionPanel(
+          title: 'Saved Full Calibration Profile',
+          subtitle:
+              'This reusable profile stays fixed across sessions. Quick alignment only shifts the center; it never widens the saved hold band.',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Profile ID: ${widget.calibrationProfile.calibrationProfileId}',
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Saved rest center: ${widget.calibrationProfile.fullCalibrationRestCenter.toStringAsFixed(2)}°',
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Saved rest-to-hold delta: ${widget.calibrationProfile.restToHoldDelta.toStringAsFixed(2)}°',
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Saved half-width: ${widget.calibrationProfile.holdBandHalfWidth.toStringAsFixed(2)}°',
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Saved target hold: ${widget.calibrationProfile.targetHoldSec.toStringAsFixed(2)} s',
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        SectionPanel(
+          title: 'How To Use This Page',
+          subtitle:
+              'This page is only a quick alignment check, not a full recalibration.',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: const [
+              Text(
+                '1. Rest baseline: place the phone as usual, stay relaxed, and breathe normally while the app learns today’s resting angle.',
+              ),
+              SizedBox(height: 8),
+              Text(
+                '2. Short hold check: optional. Do one short comfortable hold only if you want the app to verify today’s hold angle too.',
+              ),
+              SizedBox(height: 8),
+              Text(
+                '3. If the check passes, the app shifts the saved hold center for this session only. It does not widen the saved hold band.',
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        SectionPanel(
+          title: 'Quick Alignment Setup',
+          subtitle:
+              'These short windows are only for session alignment. They do not replace the saved full calibration profile.',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                controller: _restSecondsController,
+                keyboardType: TextInputType.number,
+                enabled: !_isRunning,
+                decoration: const InputDecoration(
+                  labelText: 'Rest baseline time (seconds)',
+                ),
+              ),
+              const SizedBox(height: 12),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Add one short hold check'),
+                subtitle: const Text(
+                  'Optional. Turn this on only if you want the app to verify today’s hold angle too.',
+                ),
+                value: _collectAnchorHold,
+                onChanged: _isRunning
+                    ? null
+                    : (bool value) {
+                        setState(() => _collectAnchorHold = value);
+                      },
+              ),
+              const SizedBox(height: 6),
+              TextField(
+                controller: _anchorSecondsController,
+                keyboardType: TextInputType.number,
+                enabled: !_isRunning && _collectAnchorHold,
+                decoration: const InputDecoration(
+                  labelText: 'Short hold check time (seconds)',
+                ),
+              ),
+              const SizedBox(height: 16),
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF8FAFC),
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: const Color(0xFFD9E3F0)),
+                ),
+                child: Text(
+                  'Validation tolerances: rest RMS <= ${_validationSettings.restStabilityRmsMax.toStringAsFixed(2)}°, '
+                  'delta ratio ${_validationSettings.deltaRatioMin.toStringAsFixed(2)} to ${_validationSettings.deltaRatioMax.toStringAsFixed(2)}, '
+                  'anchor RMS <= ${_validationSettings.anchorRmsMax.toStringAsFixed(2)}°.',
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        SectionPanel(
+          title: 'Live Alignment Status',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: MetricTile(
+                      label: 'Stage',
+                      value: _stageTitle(_stage),
+                      subtitle: _isRunning
+                          ? '$_stageSecondsRemaining s left'
+                          : null,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: MetricTile(
+                      label: 'Live angle',
+                      value: _isRunning
+                          ? '${_signedAngleDeg.toStringAsFixed(1)}°'
+                          : 'Paused',
+                      subtitle: _isRunning
+                          ? 'Velocity ${_tracker.smoothedAngleVelocityDegS.toStringAsFixed(1)}°/s'
+                          : 'Sensors idle between alignment attempts',
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Text(_stageInstruction(_stage)),
+            ],
+          ),
+        ),
+        if (alignment != null) ...[
+          const SizedBox(height: 16),
+          SectionPanel(
+            title: alignment.alignmentPassed
+                ? 'Alignment Passed'
+                : 'Alignment Result',
+            subtitle: alignment.alignmentPassed
+                ? 'The saved profile has been shifted to the current session baseline.'
+                : 'Use the failure reason below to decide whether to retry or fully recalibrate.',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Status: ${alignment.alignmentPassed ? 'Passed' : 'Failed'}',
+                ),
+                const SizedBox(height: 6),
+                if (!alignment.alignmentPassed)
+                  Text(
+                    'Failure reason: ${alignment.alignmentFailureReason}',
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                if (alignment.alignmentPassed &&
+                    sessionCalibration != null) ...[
+                  Text(
+                    'Current rest center: ${alignment.currentRestCenter.toStringAsFixed(2)}°',
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Current short-hold center: ${alignment.currentAnchorHoldCenter?.toStringAsFixed(2) ?? '--'}°',
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Current rest-to-hold delta: ${alignment.currentRestToHoldDelta?.toStringAsFixed(2) ?? '--'}°',
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Session hold range: ${sessionCalibration.holdMinAngleDeg.toStringAsFixed(2)}° to ${sessionCalibration.holdMaxAngleDeg.toStringAsFixed(2)}°',
+                  ),
+                  const SizedBox(height: 6),
+                  Text('Threshold source: ${alignment.thresholdSource}'),
+                ],
+              ],
+            ),
+          ),
+        ],
+        const SizedBox(height: 16),
+        Row(
+          children: [
+            Expanded(
+              child: FilledButton(
+                onPressed: _isRunning ? null : _startAlignment,
+                child: Text(
+                  _alignmentProfile == null
+                      ? 'Start Alignment'
+                      : (_alignmentProfile!.alignmentPassed
+                            ? 'Run Alignment Again'
+                            : 'Retry Alignment'),
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: OutlinedButton(
+                onPressed: alignment?.alignmentPassed == true
+                    ? _goToFinalConfirmation
+                    : null,
+                child: const Text('Continue to Final Confirmation'),
+              ),
+            ),
+          ],
+        ),
+        if (_requiresFullRecalibration) ...[
+          const SizedBox(height: 12),
+          FilledButton.tonal(
+            onPressed: _goToFullRecalibration,
+            child: const Text('Run Full Recalibration'),
+          ),
+        ],
       ],
     );
   }
@@ -3171,11 +7298,15 @@ class FinalConfirmationPage extends StatefulWidget {
     required this.userInfo,
     required this.setupResult,
     required this.calibrationResult,
+    required this.calibrationProfile,
+    required this.alignmentProfile,
   });
 
   final UserRegistration userInfo;
   final PredeterminedSetupResult setupResult;
   final HoldCalibrationResult calibrationResult;
+  final FullCalibrationProfile calibrationProfile;
+  final SessionAlignmentProfile alignmentProfile;
 
   @override
   State<FinalConfirmationPage> createState() => _FinalConfirmationPageState();
@@ -3184,6 +7315,8 @@ class FinalConfirmationPage extends StatefulWidget {
 class _FinalConfirmationPageState extends State<FinalConfirmationPage> {
   late HoldCalibrationResult _calibrationResult;
   late PredeterminedSetupResult _setupResult;
+  late SessionAlignmentProfile _alignmentProfile;
+  late final FullCalibrationProfile _calibrationProfile;
   late final TextEditingController _averageController;
   late final TextEditingController _ratioController;
   late final TextEditingController _targetController;
@@ -3197,6 +7330,8 @@ class _FinalConfirmationPageState extends State<FinalConfirmationPage> {
     super.initState();
     _calibrationResult = widget.calibrationResult;
     _setupResult = widget.setupResult;
+    _alignmentProfile = widget.alignmentProfile;
+    _calibrationProfile = widget.calibrationProfile;
     _averageController = TextEditingController(
       text: widget.setupResult.averageMaximumHoldSeconds.toStringAsFixed(2),
     );
@@ -3240,6 +7375,18 @@ class _FinalConfirmationPageState extends State<FinalConfirmationPage> {
     final double? parsed = double.tryParse(_targetController.text.trim());
     if (parsed == null || parsed <= 0) return null;
     return parsed;
+  }
+
+  void _syncAlignmentThresholdsWithCalibration() {
+    final double center =
+        (_calibrationResult.holdMinAngleDeg +
+            _calibrationResult.holdMaxAngleDeg) /
+        2.0;
+    _alignmentProfile = _alignmentProfile.copyWith(
+      sessionTargetHoldCenter: center,
+      sessionHoldMin: _calibrationResult.holdMinAngleDeg,
+      sessionHoldMax: _calibrationResult.holdMaxAngleDeg,
+    );
   }
 
   void _syncTargetDurationFromRatio() {
@@ -3306,6 +7453,7 @@ class _FinalConfirmationPageState extends State<FinalConfirmationPage> {
           fusionAxis: _calibrationResult.fusionAxis,
           invertFusionSign: _calibrationResult.invertFusionSign,
         );
+        _syncAlignmentThresholdsWithCalibration();
       });
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Final benchmark thresholds updated.')),
@@ -3341,6 +7489,7 @@ class _FinalConfirmationPageState extends State<FinalConfirmationPage> {
           fusionAxis: _calibrationResult.fusionAxis,
           invertFusionSign: _calibrationResult.invertFusionSign,
         );
+        _syncAlignmentThresholdsWithCalibration();
       });
 
       if (showFeedback) {
@@ -3365,6 +7514,8 @@ class _FinalConfirmationPageState extends State<FinalConfirmationPage> {
           userInfo: widget.userInfo,
           setupResult: _setupResult,
           calibrationResult: _calibrationResult,
+          calibrationProfile: _calibrationProfile,
+          alignmentProfile: _alignmentProfile,
         ),
       ),
     );
@@ -3374,14 +7525,50 @@ class _FinalConfirmationPageState extends State<FinalConfirmationPage> {
   Widget build(BuildContext context) {
     return GuidedPageScaffold(
       appBarTitle: 'Final Confirmation',
-      stepLabel: 'Step 4 of 5',
+      stepLabel: 'Step 5 of 6',
       title: 'Confirm The Full Recording Setup',
       subtitle:
-          'Review the benchmark thresholds, maximum-hold results, and vibration-triggering setup one final time before formal data collection.',
+          'Review the shifted session thresholds, maximum-hold results, and vibration-triggering setup one final time before formal data collection.',
       userInfo: widget.userInfo,
       children: [
         SectionPanel(
-          title: 'Page 2 Benchmark Thresholds',
+          title: 'Pre-Session Alignment Summary',
+          subtitle:
+              'These are the session-specific thresholds produced by the quick alignment check. Recorder will use these values unless you adjust them here.',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Profile used: ${_alignmentProfile.calibrationProfileIdUsed}',
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Alignment passed: ${_alignmentProfile.alignmentPassed ? 'Yes' : 'No'}',
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Current rest center: ${_alignmentProfile.currentRestCenter.toStringAsFixed(2)}°',
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Current short-hold center: ${_alignmentProfile.currentAnchorHoldCenter?.toStringAsFixed(2) ?? '--'}°',
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Current rest-to-hold delta: ${_alignmentProfile.currentRestToHoldDelta?.toStringAsFixed(2) ?? '--'}°',
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Session hold range: ${_alignmentProfile.sessionHoldMin?.toStringAsFixed(2) ?? '--'}° to ${_alignmentProfile.sessionHoldMax?.toStringAsFixed(2) ?? '--'}°',
+              ),
+              const SizedBox(height: 6),
+              Text('Threshold source: ${_alignmentProfile.thresholdSource}'),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        SectionPanel(
+          title: 'Page 3 Full Calibration Thresholds',
           subtitle:
               'These settings most directly affect hold dropout and vibration triggering. You can still adjust them here before entering Page 4.',
           child: Column(
@@ -3417,6 +7604,7 @@ class _FinalConfirmationPageState extends State<FinalConfirmationPage> {
                     _calibrationResult = _calibrationResult.copyWith(
                       fusionAxis: value,
                     );
+                    _setupResult = _setupResult.copyWith(fusionAxis: value);
                   });
                 },
               ),
@@ -3427,6 +7615,9 @@ class _FinalConfirmationPageState extends State<FinalConfirmationPage> {
                 onChanged: (bool value) {
                   setState(() {
                     _calibrationResult = _calibrationResult.copyWith(
+                      invertFusionSign: value,
+                    );
+                    _setupResult = _setupResult.copyWith(
                       invertFusionSign: value,
                     );
                   });
@@ -3442,7 +7633,7 @@ class _FinalConfirmationPageState extends State<FinalConfirmationPage> {
         ),
         const SizedBox(height: 16),
         SectionPanel(
-          title: 'Page 3 Maximum Hold Duration',
+          title: 'Page 2 Baseline Maximum Hold',
           subtitle:
               'You can still override the computed maximum duration and target values for this session before Page 4 starts.',
           child: Column(
@@ -4013,17 +8204,119 @@ class LiveStreamPanel extends StatelessWidget {
   }
 }
 
+class SessionSummaryScreen extends StatelessWidget {
+  const SessionSummaryScreen({
+    super.key,
+    required this.userInfo,
+    required this.summary,
+  });
+
+  final UserRegistration userInfo;
+  final TrainingSessionSummary summary;
+
+  Future<void> _openShell(BuildContext context, {required int tabIndex}) async {
+    final PersistedUserSession? persisted =
+        await CurrentUserStore.loadCurrentUser();
+    if (!context.mounted) return;
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute<void>(
+        builder: (BuildContext context) => MainAppShell(
+          userInfo: userInfo,
+          registeredAt: persisted?.registeredAt ?? summary.completedAt,
+          initialIndex: tabIndex,
+        ),
+      ),
+      (Route<dynamic> route) => false,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Session Summary')),
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SectionPanel(
+                title: summary.missionCompleted
+                    ? 'Mission Complete'
+                    : 'Session Saved',
+                subtitle:
+                    'Raw IMU data and the session summary have been saved automatically for this training attempt.',
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('User: ${userInfo.name}'),
+                    const SizedBox(height: 6),
+                    Text('Session ${summary.trainingIndex} • ${summary.day}'),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Best hold duration: ${summary.bestHoldDurationSec.toStringAsFixed(2)} s',
+                    ),
+                    const SizedBox(height: 6),
+                    Text('RMS: ${summary.holdRmsDeg.toStringAsFixed(2)}°'),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Variance: ${summary.holdVarianceDeg.toStringAsFixed(2)}°',
+                    ),
+                    const SizedBox(height: 6),
+                    Text('Failure count: ${summary.failureCount}'),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Alignment status: ${summary.alignmentPassed ? 'passed' : summary.alignmentFailureReason}',
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Calibration profile used: ${summary.calibrationProfileIdUsed}',
+                    ),
+                    const SizedBox(height: 6),
+                    Text('Threshold source: ${summary.thresholdSource}'),
+                    const SizedBox(height: 6),
+                    Text('CSV saved to: ${summary.csvPath}'),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 18),
+              FilledButton(
+                onPressed: () => _openShell(context, tabIndex: 1),
+                child: const Text('Start Another Session'),
+              ),
+              const SizedBox(height: 10),
+              OutlinedButton(
+                onPressed: () => _openShell(context, tabIndex: 2),
+                child: const Text('View Progress'),
+              ),
+              const SizedBox(height: 10),
+              OutlinedButton(
+                onPressed: () => _openShell(context, tabIndex: 0),
+                child: const Text('End for Today'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class RecorderPage extends StatefulWidget {
   const RecorderPage({
     super.key,
     required this.userInfo,
     required this.setupResult,
     required this.calibrationResult,
+    required this.calibrationProfile,
+    required this.alignmentProfile,
   });
 
   final UserRegistration userInfo;
   final PredeterminedSetupResult setupResult;
   final HoldCalibrationResult calibrationResult;
+  final FullCalibrationProfile calibrationProfile;
+  final SessionAlignmentProfile alignmentProfile;
 
   @override
   State<RecorderPage> createState() => _RecorderPageState();
@@ -4064,7 +8357,12 @@ class _RecorderPageState extends State<RecorderPage> {
   int _holdCandidateGlitches = 0;
   DateTime? _currentHoldStartedAt;
   int _currentHoldElapsedMs = 0;
+  int _bestHoldElapsedMs = 0;
   int _failureCount = 0;
+  final List<double> _sessionAngleSamples = <double>[];
+  final List<double> _sessionVarianceSamples = <double>[];
+  final List<double> _holdAngleSamples = <double>[];
+  final List<double> _holdVarianceSamples = <double>[];
 
   @override
   void initState() {
@@ -4119,7 +8417,11 @@ class _RecorderPageState extends State<RecorderPage> {
         'hold_entry_velocity_deg_s,hold_reentry_velocity_deg_s,'
         'hold_stable_ms,hold_reentry_stable_ms,hold_dropout_grace_ms,'
         'current_hold_elapsed_ms,target_hold_ms,'
-        'maximum_threshold_ms,target_ratio,phase,session_event,failure_count',
+        'maximum_threshold_ms,target_ratio,phase,session_event,failure_count,'
+        'calibration_profile_id_used,alignment_passed,alignment_failure_reason,'
+        'current_rest_center,current_anchor_hold_center,current_rest_to_hold_delta,'
+        'session_target_hold_center,session_hold_min,session_hold_max,'
+        'full_recalibration_triggered,threshold_source',
       );
   }
 
@@ -4133,11 +8435,16 @@ class _RecorderPageState extends State<RecorderPage> {
     _holdCandidateGlitches = 0;
     _currentHoldStartedAt = null;
     _currentHoldElapsedMs = 0;
+    _bestHoldElapsedMs = 0;
     _failureCount = 0;
     _missionCompleted = false;
     _missionCompletionLogged = false;
     unawaited(_missionTts.stop());
     _awaitingHoldReentry = false;
+    _sessionAngleSamples.clear();
+    _sessionVarianceSamples.clear();
+    _holdAngleSamples.clear();
+    _holdVarianceSamples.clear();
     _resetCsv();
     _liveStreamNotifier.value = const LiveStreamSnapshot.empty();
   }
@@ -4192,6 +8499,13 @@ class _RecorderPageState extends State<RecorderPage> {
         final int timeMs = DateTime.now()
             .difference(_recordingStartedAt!)
             .inMilliseconds;
+        _sessionAngleSamples.add(_signedAngleDeg);
+        _sessionVarianceSamples.add(_tracker.recentVarianceDeg);
+        if (_phase == BreathPhase.holding) {
+          _holdAngleSamples.add(_signedAngleDeg);
+          _holdVarianceSamples.add(_tracker.recentVarianceDeg);
+          _bestHoldElapsedMs = max(_bestHoldElapsedMs, _currentHoldElapsedMs);
+        }
         _pushLiveStreamSnapshot();
         _csvLines.add(_buildCsvRow(timeMs: timeMs));
 
@@ -4238,7 +8552,18 @@ class _RecorderPageState extends State<RecorderPage> {
         '${widget.setupResult.targetHoldRatio.toStringAsFixed(4)},'
         '${_phase.name},'
         '$event,'
-        '$_failureCount';
+        '$_failureCount,'
+        '${csvEscape(widget.alignmentProfile.calibrationProfileIdUsed)},'
+        '${widget.alignmentProfile.alignmentPassed},'
+        '${csvEscape(widget.alignmentProfile.alignmentFailureReason)},'
+        '${widget.alignmentProfile.currentRestCenter.toStringAsFixed(4)},'
+        '${widget.alignmentProfile.currentAnchorHoldCenter?.toStringAsFixed(4) ?? ''},'
+        '${widget.alignmentProfile.currentRestToHoldDelta?.toStringAsFixed(4) ?? ''},'
+        '${widget.alignmentProfile.sessionTargetHoldCenter?.toStringAsFixed(4) ?? ''},'
+        '${widget.alignmentProfile.sessionHoldMin?.toStringAsFixed(4) ?? ''},'
+        '${widget.alignmentProfile.sessionHoldMax?.toStringAsFixed(4) ?? ''},'
+        '${widget.alignmentProfile.fullRecalibrationTriggered},'
+        '${csvEscape(widget.alignmentProfile.thresholdSource)}';
   }
 
   void _appendCsvEvent(String event) {
@@ -4261,6 +8586,43 @@ class _RecorderPageState extends State<RecorderPage> {
   }
 
   String _buildCsvContent() => _csvLines.join('\n');
+
+  TrainingSessionSummary _buildSessionSummary({required String savedPath}) {
+    final double holdRmsDeg = _holdAngleSamples.isEmpty
+        ? 0.0
+        : stdDevOf(_holdAngleSamples);
+    final double holdVarianceDeg = _holdAngleSamples.isEmpty
+        ? 0.0
+        : varianceOf(_holdAngleSamples);
+    return TrainingSessionSummary(
+      userId: widget.userInfo.participantId,
+      sessionId: widget.alignmentProfile.sessionId,
+      day: widget.alignmentProfile.day,
+      trainingIndex: widget.alignmentProfile.trainingIndex,
+      completedAt: DateTime.now(),
+      bestHoldDurationSec: _bestHoldElapsedMs / 1000.0,
+      holdRmsDeg: holdRmsDeg,
+      holdVarianceDeg: holdVarianceDeg,
+      failureCount: _failureCount,
+      missionCompleted: _missionCompleted,
+      alignmentPassed: widget.alignmentProfile.alignmentPassed,
+      alignmentFailureReason: widget.alignmentProfile.alignmentFailureReason,
+      calibrationProfileIdUsed:
+          widget.alignmentProfile.calibrationProfileIdUsed,
+      thresholdSource: widget.alignmentProfile.thresholdSource,
+      fullRecalibrationTriggered:
+          widget.alignmentProfile.fullRecalibrationTriggered,
+      currentRestCenter: widget.alignmentProfile.currentRestCenter,
+      currentAnchorHoldCenter: widget.alignmentProfile.currentAnchorHoldCenter,
+      currentRestToHoldDelta: widget.alignmentProfile.currentRestToHoldDelta,
+      sessionTargetHoldCenter: widget.alignmentProfile.sessionTargetHoldCenter,
+      sessionHoldMin: widget.alignmentProfile.sessionHoldMin,
+      sessionHoldMax: widget.alignmentProfile.sessionHoldMax,
+      csvPath: savedPath,
+      targetHoldSec: widget.setupResult.targetHoldSeconds,
+      baselineMaximumHoldSec: widget.setupResult.averageMaximumHoldSeconds,
+    );
+  }
 
   Future<String> _saveCsv() async {
     final String fileName = _buildCsvFileName();
@@ -4554,19 +8916,22 @@ class _RecorderPageState extends State<RecorderPage> {
     await _missionTts.stop();
 
     final String savedPath = await _saveCsv();
+    final TrainingSessionSummary summary = _buildSessionSummary(
+      savedPath: savedPath,
+    );
+    await TrainingSessionStore.appendSummary(summary);
     _lastCsvPath = savedPath;
 
     if (!mounted) return;
-    setState(() {
-      _isRecording = false;
-      _phase = BreathPhase.idle;
-      _currentHoldStartedAt = null;
-      _currentHoldElapsedMs = 0;
-      _statusMessage = finalStatusMessage;
-    });
     ScaffoldMessenger.of(
       context,
     ).showSnackBar(SnackBar(content: Text('CSV saved to $savedPath')));
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute<void>(
+        builder: (BuildContext context) =>
+            SessionSummaryScreen(userInfo: widget.userInfo, summary: summary),
+      ),
+    );
   }
 
   Future<void> _resetRecorder() async {
