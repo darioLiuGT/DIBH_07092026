@@ -352,6 +352,9 @@ class BaselineThresholdSelection {
   final double? holdTargetCenter;
   final double? holdUpperBound;
   final double? holdLowerBound;
+  final double holdBandHalfWidthDeg;
+  final double motionSensitivityValue;
+  final int alertDelayValueMs;
   final double? effectiveHoldBandHalfWidth;
   final double? rmsThreshold;
   final double? varianceThreshold;
@@ -372,6 +375,9 @@ class BaselineThresholdSelection {
     required this.holdTargetCenter,
     required this.holdUpperBound,
     required this.holdLowerBound,
+    required this.holdBandHalfWidthDeg,
+    required this.motionSensitivityValue,
+    required this.alertDelayValueMs,
     required this.effectiveHoldBandHalfWidth,
     required this.rmsThreshold,
     required this.varianceThreshold,
@@ -394,6 +400,9 @@ class BaselineThresholdSelection {
       'holdTargetCenter': holdTargetCenter,
       'holdUpperBound': holdUpperBound,
       'holdLowerBound': holdLowerBound,
+      'holdBandHalfWidthDeg': holdBandHalfWidthDeg,
+      'motionSensitivityValue': motionSensitivityValue,
+      'alertDelayValueMs': alertDelayValueMs,
       'effectiveHoldBandHalfWidth': effectiveHoldBandHalfWidth,
       'rmsThreshold': rmsThreshold,
       'varianceThreshold': varianceThreshold,
@@ -417,6 +426,18 @@ class BaselineThresholdSelection {
       holdTargetCenter: (json['holdTargetCenter'] as num?)?.toDouble(),
       holdUpperBound: (json['holdUpperBound'] as num?)?.toDouble(),
       holdLowerBound: (json['holdLowerBound'] as num?)?.toDouble(),
+      holdBandHalfWidthDeg:
+          (json['holdBandHalfWidthDeg'] as num?)?.toDouble() ??
+          (json['effectiveHoldBandHalfWidth'] as num?)?.toDouble() ??
+          2.0,
+      motionSensitivityValue:
+          (json['motionSensitivityValue'] as num?)?.toDouble() ??
+          (json['stabilityMultiplier'] as num?)?.toDouble() ??
+          1.0,
+      alertDelayValueMs:
+          json['alertDelayValueMs'] as int? ??
+          json['dropoutGraceMs'] as int? ??
+          500,
       effectiveHoldBandHalfWidth: (json['effectiveHoldBandHalfWidth'] as num?)
           ?.toDouble(),
       rmsThreshold: (json['rmsThreshold'] as num?)?.toDouble(),
@@ -477,6 +498,11 @@ class BaselineAttemptRecord {
       'hold_upper_bound': holdUpperBound,
       'hold_lower_bound': holdLowerBound,
       'effectiveHoldBandHalfWidth': effectiveHoldBandHalfWidth,
+      'holdBandHalfWidthDeg': thresholdSettingsUsed.holdBandHalfWidthDeg,
+      'stabilityMultiplier': thresholdSettingsUsed.motionSensitivityValue,
+      'effectiveRmsThreshold': thresholdSettingsUsed.rmsThreshold,
+      'effectiveVarianceThreshold': thresholdSettingsUsed.varianceThreshold,
+      'dropoutGraceMs': thresholdSettingsUsed.alertDelayValueMs,
       'rms_during_hold': rmsDuringHold,
       'variance_during_hold': varianceDuringHold,
       'threshold_settings_used': thresholdSettingsUsed.toJson(),
@@ -6156,9 +6182,10 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
   bool _isSyncingRatio = false;
   String _fusionAxis = 'X';
   bool _invertFusionSign = false;
-  SimpleHoldLevel _holdPositionBandLevel = SimpleHoldLevel.balanced;
-  SimpleHoldLevel _motionSensitivityLevel = SimpleHoldLevel.balanced;
-  AlertDelayLevel _alertDelayLevel = AlertDelayLevel.normal;
+  double _holdBandHalfWidthDeg = 2.0;
+  double _stabilityMultiplier = 1.0;
+  int _dropoutGraceMs = 500;
+  bool _holdBandAdjustedManually = false;
   BaselineAttemptPhase _baselineAttemptPhase = BaselineAttemptPhase.idle;
   String _statusMessage =
       'Start Trial 1 when you are ready. The averaged result becomes the reusable baseline maximum-hold target for future training sessions.';
@@ -6214,31 +6241,22 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
 
   int get _nextTrialNumber => (_trials.length + 1).clamp(1, _requiredTrials);
 
-  double get _rangeMultiplier => _holdPositionBandLevel.rangeMultiplier;
-
-  double get _stabilityMultiplier =>
-      _motionSensitivityLevel.stabilityMultiplier;
-
-  int get _effectiveDropoutGraceMs => _alertDelayLevel.dropoutGraceMs;
+  int get _effectiveDropoutGraceMs => _dropoutGraceMs;
 
   double get _currentAngleDeltaDeg =>
       _signedAngleDeg - (_restCenterDeg ?? _signedAngleDeg);
 
   double? get _effectiveHoldBandHalfWidthDeg {
-    final double? base = _baseHoldBandHalfWidthDeg;
-    if (base == null) return null;
-    return base * _rangeMultiplier;
+    return _holdBandHalfWidthDeg.clamp(0.5, 6.0).toDouble();
   }
 
   double? get _effectiveRmsThresholdDeg {
-    final double? base = _baseRmsThresholdDeg;
-    if (base == null) return null;
+    final double base = (_baseRmsThresholdDeg ?? 0.8).clamp(0.2, 10.0);
     return base * _stabilityMultiplier;
   }
 
   double? get _effectiveVarianceThresholdDeg {
-    final double? base = _baseVarianceThresholdDeg;
-    if (base == null) return null;
+    final double base = (_baseVarianceThresholdDeg ?? 0.8).clamp(0.1, 12.0);
     return base * _stabilityMultiplier * _stabilityMultiplier;
   }
 
@@ -6266,16 +6284,22 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
       baselineAttemptId: baselineAttemptId,
       studyDayIndex: studyDayIndex,
       timestamp: DateTime.now(),
-      holdPositionBandSetting: _holdPositionBandLevel.name,
-      rangeMultiplier: _rangeMultiplier,
-      motionSensitivitySetting: _motionSensitivityLevel.name,
+      holdPositionBandSetting: _baselineBandTone(),
+      rangeMultiplier:
+          _baseHoldBandHalfWidthDeg == null || _baseHoldBandHalfWidthDeg! <= 0
+          ? 1.0
+          : _holdBandHalfWidthDeg / _baseHoldBandHalfWidthDeg!,
+      motionSensitivitySetting: _motionSensitivityTone(),
       stabilityMultiplier: _stabilityMultiplier,
-      alertDelaySetting: _alertDelayLevel.name,
+      alertDelaySetting: _alertDelayTone(),
       dropoutGraceMs: _effectiveDropoutGraceMs,
       restCenter: _restCenterDeg,
       holdTargetCenter: _holdTargetCenterDeg,
       holdUpperBound: _holdUpperBoundDeg,
       holdLowerBound: _holdLowerBoundDeg,
+      holdBandHalfWidthDeg: _holdBandHalfWidthDeg,
+      motionSensitivityValue: _stabilityMultiplier,
+      alertDelayValueMs: _dropoutGraceMs,
       effectiveHoldBandHalfWidth: _effectiveHoldBandHalfWidthDeg,
       rmsThreshold: _effectiveRmsThresholdDeg,
       varianceThreshold: _effectiveVarianceThresholdDeg,
@@ -6324,21 +6348,16 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
       _fusionAxis = profile.preferredFusionAxis;
       _invertFusionSign = profile.preferredInvertFusionSign;
       if (savedSelection != null) {
-        _holdPositionBandLevel = SimpleHoldLevel.values.firstWhere(
-          (SimpleHoldLevel level) =>
-              level.name == savedSelection.holdPositionBandSetting,
-          orElse: () => SimpleHoldLevel.balanced,
-        );
-        _motionSensitivityLevel = SimpleHoldLevel.values.firstWhere(
-          (SimpleHoldLevel level) =>
-              level.name == savedSelection.motionSensitivitySetting,
-          orElse: () => SimpleHoldLevel.balanced,
-        );
-        _alertDelayLevel = AlertDelayLevel.values.firstWhere(
-          (AlertDelayLevel level) =>
-              level.name == savedSelection.alertDelaySetting,
-          orElse: () => AlertDelayLevel.normal,
-        );
+        _holdBandHalfWidthDeg = savedSelection.holdBandHalfWidthDeg
+            .clamp(0.5, 6.0)
+            .toDouble();
+        _stabilityMultiplier = savedSelection.motionSensitivityValue
+            .clamp(0.5, 2.0)
+            .toDouble();
+        _dropoutGraceMs = savedSelection.alertDelayValueMs
+            .clamp(100, 1500)
+            .toInt();
+        _holdBandAdjustedManually = true;
       }
       _ratioController.text = ratioPercent.toStringAsFixed(
         ratioPercent == ratioPercent.roundToDouble() ? 0 : 1,
@@ -6562,6 +6581,11 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
       rollingVariance * settings.varianceLimitVarianceMultiplier +
           settings.varianceLimitOffsetDeg,
     );
+    if (!_holdBandAdjustedManually) {
+      _holdBandHalfWidthDeg = _baseHoldBandHalfWidthDeg!
+          .clamp(0.5, 6.0)
+          .toDouble();
+    }
     _trialActive = true;
     _trialStartedAt = timestamp;
     _currentAttemptStartedAt ??= timestamp;
@@ -7267,30 +7291,89 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
     );
   }
 
-  void _updateHoldPositionBand(SimpleHoldLevel level) {
+  void _updateHoldBandHalfWidth(double value, {bool persist = false}) {
     setState(() {
-      _holdPositionBandLevel = level;
+      _holdBandHalfWidthDeg = value.clamp(0.5, 6.0).toDouble();
+      _holdBandAdjustedManually = true;
       _statusMessage = _holdTargetCenterDeg == null
-          ? 'Hold position band updated. Bounds will appear after the hold target is detected.'
+          ? 'Hold position band updated. Threshold lines will appear after the hold target is detected.'
           : 'Hold position band updated.';
     });
-    unawaited(_saveCurrentThresholdSelection());
+    if (persist) {
+      unawaited(_saveCurrentThresholdSelection());
+    }
   }
 
-  void _updateMotionSensitivity(SimpleHoldLevel level) {
+  void _updateMotionSensitivityValue(double value, {bool persist = false}) {
     setState(() {
-      _motionSensitivityLevel = level;
+      _stabilityMultiplier = value.clamp(0.5, 2.0).toDouble();
       _statusMessage = 'Motion sensitivity updated.';
     });
-    unawaited(_saveCurrentThresholdSelection());
+    if (persist) {
+      unawaited(_saveCurrentThresholdSelection());
+    }
   }
 
-  void _updateAlertDelay(AlertDelayLevel level) {
+  void _updateAlertDelayMs(double value, {bool persist = false}) {
     setState(() {
-      _alertDelayLevel = level;
+      _dropoutGraceMs = value.round().clamp(100, 1500).toInt();
       _statusMessage = 'Alert delay updated.';
     });
-    unawaited(_saveCurrentThresholdSelection());
+    if (persist) {
+      unawaited(_saveCurrentThresholdSelection());
+    }
+  }
+
+  String _baselineBandTone() {
+    if (_holdBandHalfWidthDeg <= 1.5) return 'Strict';
+    if (_holdBandHalfWidthDeg >= 3.5) return 'Forgiving';
+    return 'Balanced';
+  }
+
+  String _motionSensitivityTone() {
+    if (_stabilityMultiplier <= 0.8) return 'Strict';
+    if (_stabilityMultiplier >= 1.35) return 'Forgiving';
+    return 'Balanced';
+  }
+
+  String _alertDelayTone() {
+    if (_dropoutGraceMs <= 300) return 'Short';
+    if (_dropoutGraceMs >= 800) return 'Long';
+    return 'Normal';
+  }
+
+  Widget _buildSliderAnchors({
+    required String left,
+    required String center,
+    required String right,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              left,
+              style: const TextStyle(fontSize: 12, color: Colors.black54),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              center,
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 12, color: Colors.black54),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              right,
+              textAlign: TextAlign.right,
+              style: const TextStyle(fontSize: 12, color: Colors.black54),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   (String, Color) _baselineStatusChip() {
@@ -7312,13 +7395,13 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
     }
   }
 
-  Widget _buildBaselineChoiceControl<T>({
+  Widget _buildBaselineSliderCard({
     required String label,
     required String description,
-    required List<T> options,
-    required T selected,
-    required String Function(T value) labelFor,
-    required ValueChanged<T> onSelected,
+    required String headlineValue,
+    String? detailText,
+    required Widget slider,
+    Widget? footer,
   }) {
     return Container(
       padding: const EdgeInsets.all(16),
@@ -7340,24 +7423,24 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
             style: const TextStyle(color: Colors.black54, height: 1.35),
           ),
           const SizedBox(height: 12),
-          SizedBox(
-            width: double.infinity,
-            child: SegmentedButton<T>(
-              segments: options
-                  .map<ButtonSegment<T>>(
-                    (T option) => ButtonSegment<T>(
-                      value: option,
-                      label: Text(labelFor(option)),
-                    ),
-                  )
-                  .toList(),
-              selected: <T>{selected},
-              onSelectionChanged: (Set<T> selection) {
-                if (selection.isEmpty) return;
-                onSelected(selection.first);
-              },
+          Text(
+            headlineValue,
+            style: const TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.w800,
+              color: Color(0xFF0F172A),
             ),
           ),
+          if (detailText != null) ...[
+            const SizedBox(height: 4),
+            Text(
+              detailText,
+              style: const TextStyle(color: Colors.black54, height: 1.35),
+            ),
+          ],
+          const SizedBox(height: 10),
+          slider,
+          if (footer != null) ...[const SizedBox(height: 8), footer],
         ],
       ),
     );
@@ -7463,16 +7546,38 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
               if (_holdUpperBoundDeg != null)
                 HorizontalLine(
                   y: _holdUpperBoundDeg!,
-                  strokeWidth: 1.2,
+                  strokeWidth: 1.6,
                   color: const Color(0xFF15803D),
                   dashArray: const [4, 4],
+                  label: HorizontalLineLabel(
+                    show: true,
+                    alignment: Alignment.topRight,
+                    padding: const EdgeInsets.only(right: 4),
+                    style: const TextStyle(
+                      color: Color(0xFF15803D),
+                      fontWeight: FontWeight.w700,
+                      fontSize: 11,
+                    ),
+                    labelResolver: (_) => 'Upper',
+                  ),
                 ),
               if (_holdLowerBoundDeg != null)
                 HorizontalLine(
                   y: _holdLowerBoundDeg!,
-                  strokeWidth: 1.2,
+                  strokeWidth: 1.6,
                   color: const Color(0xFF15803D),
                   dashArray: const [4, 4],
+                  label: HorizontalLineLabel(
+                    show: true,
+                    alignment: Alignment.bottomRight,
+                    padding: const EdgeInsets.only(right: 4),
+                    style: const TextStyle(
+                      color: Color(0xFF15803D),
+                      fontWeight: FontWeight.w700,
+                      fontSize: 11,
+                    ),
+                    labelResolver: (_) => 'Lower',
+                  ),
                 ),
             ],
           ),
@@ -7585,7 +7690,7 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: const [
-                Text('1. Tap "Start Maximum Breath-Hold Test".'),
+                Text('1. Tap "Start Test".'),
                 SizedBox(height: 8),
                 Text('2. Relax normally during the 3-second rest capture.'),
                 SizedBox(height: 8),
@@ -7612,60 +7717,77 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
                   style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
                 ),
                 const SizedBox(height: 12),
-                _buildBaselineChoiceControl<SimpleHoldLevel>(
+                _buildBaselineSliderCard(
                   label: 'Hold Position Band',
                   description:
-                      'Controls how closely your breath-hold position must stay near the target.',
-                  options: SimpleHoldLevel.values,
-                  selected: _holdPositionBandLevel,
-                  labelFor: (SimpleHoldLevel level) => level.label,
-                  onSelected: _updateHoldPositionBand,
+                      'Adjust how tightly your hold position must stay near the target.',
+                  headlineValue:
+                      '${_baselineBandTone()} • ±${_holdBandHalfWidthDeg.toStringAsFixed(1)}°',
+                  detailText: _holdTargetCenterDeg == null
+                      ? 'Threshold lines will appear after the hold target is detected.'
+                      : 'Upper: ${_holdUpperBoundDeg!.toStringAsFixed(1)}° • Lower: ${_holdLowerBoundDeg!.toStringAsFixed(1)}°',
+                  slider: Slider(
+                    value: _holdBandHalfWidthDeg,
+                    min: 0.5,
+                    max: 6.0,
+                    divisions: 55,
+                    label: '±${_holdBandHalfWidthDeg.toStringAsFixed(1)}°',
+                    onChanged: _updateHoldBandHalfWidth,
+                    onChangeEnd: (double value) =>
+                        _updateHoldBandHalfWidth(value, persist: true),
+                  ),
+                  footer: _buildSliderAnchors(
+                    left: 'Strict',
+                    center: 'Balanced',
+                    right: 'Forgiving',
+                  ),
                 ),
                 const SizedBox(height: 12),
-                _buildBaselineChoiceControl<SimpleHoldLevel>(
+                _buildBaselineSliderCard(
                   label: 'Motion Sensitivity',
                   description:
-                      'Controls how much movement is allowed while you are holding.',
-                  options: SimpleHoldLevel.values,
-                  selected: _motionSensitivityLevel,
-                  labelFor: (SimpleHoldLevel level) => level.label,
-                  onSelected: _updateMotionSensitivity,
+                      'Adjust how much movement is allowed while holding.',
+                  headlineValue:
+                      '${_motionSensitivityTone()} • ${_stabilityMultiplier.toStringAsFixed(2)}x',
+                  detailText:
+                      'RMS threshold: ${_effectiveRmsThresholdDeg?.toStringAsFixed(3) ?? '--'}° • Variance threshold: ${_effectiveVarianceThresholdDeg?.toStringAsFixed(3) ?? '--'} deg²',
+                  slider: Slider(
+                    value: _stabilityMultiplier,
+                    min: 0.5,
+                    max: 2.0,
+                    divisions: 30,
+                    label: _stabilityMultiplier.toStringAsFixed(2),
+                    onChanged: _updateMotionSensitivityValue,
+                    onChangeEnd: (double value) =>
+                        _updateMotionSensitivityValue(value, persist: true),
+                  ),
+                  footer: _buildSliderAnchors(
+                    left: 'Strict',
+                    center: 'Balanced',
+                    right: 'Forgiving',
+                  ),
                 ),
                 const SizedBox(height: 12),
-                _buildBaselineChoiceControl<AlertDelayLevel>(
+                _buildBaselineSliderCard(
                   label: 'Alert Delay',
                   description:
-                      'Controls how quickly the app warns you after moving out of range.',
-                  options: AlertDelayLevel.values,
-                  selected: _alertDelayLevel,
-                  labelFor: (AlertDelayLevel level) => level.label,
-                  onSelected: _updateAlertDelay,
-                ),
-                const SizedBox(height: 14),
-                Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF8FAFC),
-                    borderRadius: BorderRadius.circular(18),
-                    border: Border.all(color: const Color(0xFFD9E3F0)),
+                      'Adjust how quickly the app warns you after moving out of range.',
+                  headlineValue: '$_dropoutGraceMs ms',
+                  detailText: 'Current response: ${_alertDelayTone()}',
+                  slider: Slider(
+                    value: _dropoutGraceMs.toDouble(),
+                    min: 100,
+                    max: 1500,
+                    divisions: 28,
+                    label: '$_dropoutGraceMs ms',
+                    onChanged: _updateAlertDelayMs,
+                    onChangeEnd: (double value) =>
+                        _updateAlertDelayMs(value, persist: true),
                   ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        _holdTargetCenterDeg == null
-                            ? 'Bounds will appear after the hold target is detected.'
-                            : 'Current band: ${_holdLowerBoundDeg!.toStringAsFixed(1)}° to ${_holdUpperBoundDeg!.toStringAsFixed(1)}°',
-                        style: const TextStyle(fontWeight: FontWeight.w700),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        _effectiveVarianceThresholdDeg == null
-                            ? 'Motion threshold will appear after the hold target is detected.'
-                            : 'Motion threshold: RMS ${_effectiveRmsThresholdDeg!.toStringAsFixed(2)}°, variance ${_effectiveVarianceThresholdDeg!.toStringAsFixed(2)}°',
-                        style: const TextStyle(color: Colors.black54),
-                      ),
-                    ],
+                  footer: _buildSliderAnchors(
+                    left: 'Short',
+                    center: 'Normal',
+                    right: 'Long',
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -7790,6 +7912,37 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
                   ],
                 ),
                 const SizedBox(height: 10),
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF8FAFC),
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: const Color(0xFFD9E3F0)),
+                  ),
+                  child: Wrap(
+                    spacing: 18,
+                    runSpacing: 8,
+                    children: [
+                      Text(
+                        'Target: ${_holdTargetCenterDeg?.toStringAsFixed(1) ?? '--'}°',
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      Text(
+                        'Upper: ${_holdUpperBoundDeg?.toStringAsFixed(1) ?? '--'}°',
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      Text(
+                        'Lower: ${_holdLowerBoundDeg?.toStringAsFixed(1) ?? '--'}°',
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      Text(
+                        'Band: ±${_holdBandHalfWidthDeg.toStringAsFixed(1)}°',
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
                 OutlinedButton.icon(
                   onPressed: (!_isTesting || _restCenterDeg == null)
                       ? null
@@ -7871,23 +8024,16 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
                   children: [
                     Expanded(
                       child: FilledButton(
-                        onPressed: _isTesting || _hasPendingTrialReview
+                        onPressed: _hasPendingTrialReview
                             ? null
+                            : (_isTesting || _trialActive)
+                            ? _manuallyStopAttempt
                             : _startTest,
                         child: Text(
-                          _isTesting
-                              ? 'Running...'
-                              : 'Start Maximum Breath-Hold Test',
+                          _isTesting || _trialActive
+                              ? 'Stop Test'
+                              : 'Start Test',
                         ),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: !_isTesting && !_trialActive
-                            ? null
-                            : _manuallyStopAttempt,
-                        child: const Text('Stop'),
                       ),
                     ),
                     const SizedBox(width: 12),
@@ -7994,9 +8140,19 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
                               Text(
                                 record == null
                                     ? 'RMS -- • Variance --'
-                                    : 'RMS ${record.rmsDuringHold.toStringAsFixed(2)}° • Variance ${record.varianceDuringHold.toStringAsFixed(2)}°',
+                                    : 'RMS ${record.rmsDuringHold.toStringAsFixed(2)}° • Variance ${record.varianceDuringHold.toStringAsFixed(2)} deg²',
                                 style: const TextStyle(color: Colors.black54),
                               ),
+                              if (record != null) ...[
+                                const SizedBox(height: 4),
+                                Text(
+                                  'Band ±${record.thresholdSettingsUsed.holdBandHalfWidthDeg.toStringAsFixed(1)}° • Alert ${record.thresholdSettingsUsed.alertDelayValueMs} ms',
+                                  style: const TextStyle(
+                                    color: Colors.black45,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ],
                             ],
                           ),
                         ),
