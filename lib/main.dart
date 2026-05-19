@@ -6610,6 +6610,38 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
     DateTime? now,
   }) async {
     if (_restCenterDeg == null) return;
+    if (manual && _latestEntryMagnitudeDeg < 0.3) {
+      final bool? shouldForceLock = await showDialog<bool>(
+        context: context,
+        builder: (BuildContext dialogContext) {
+          return AlertDialog(
+            title: const Text('Signal Change Is Very Small'),
+            content: const Text(
+              'Signal change is very small. Please check phone placement. Do you still want to set the current position as the hold target?',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.of(dialogContext).pop(true),
+                child: const Text('Set Anyway'),
+              ),
+            ],
+          );
+        },
+      );
+      if (shouldForceLock != true) {
+        if (mounted) {
+          setState(() {
+            _statusMessage =
+                'Signal change is very small. Please check phone placement.';
+          });
+        }
+        return;
+      }
+    }
     final DateTime timestamp = now ?? DateTime.now();
     final MaximumHoldThresholdSettings settings = _thresholdSettings;
     final List<double> sourceSamples = _candidateHoldSamplesDeg.isNotEmpty
@@ -7174,7 +7206,8 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
         _holdCandidateGlitches = 0;
         _candidateHoldSamplesDeg.clear();
         _baselineAttemptPhase = BaselineAttemptPhase.inhaleDeeper;
-        _statusMessage = 'Inhale a little deeper or lower entry sensitivity.';
+        _statusMessage =
+            'Inhale deeper, lower the entry threshold, or set current position as hold target.';
         return;
       }
 
@@ -7527,7 +7560,7 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
           : 'Hold target was detected automatically.';
     }
     if (_latestEntryMagnitudeDeg < _entryDeltaThresholdDeg) {
-      return 'Inhale a little deeper or lower entry sensitivity.';
+      return 'Inhale deeper, lower the entry threshold, or set current position as hold target.';
     }
     if (!_latestEntryVelocityOk) {
       return 'Hold position reached, but the signal is still moving too quickly.';
@@ -7613,6 +7646,10 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
     final List<double> yValues = _liveSignalSpots
         .map((FlSpot spot) => spot.y)
         .toList();
+    if (_holdTargetCenterDeg == null && _restCenterDeg != null) {
+      yValues.add(_entryDeltaThresholdDeg);
+      yValues.add(-_entryDeltaThresholdDeg);
+    }
     if (_holdUpperBoundDeg != null) yValues.add(_holdUpperBoundDeg!);
     if (_holdLowerBoundDeg != null) yValues.add(_holdLowerBoundDeg!);
     if (_holdTargetCenterDeg != null) yValues.add(_holdTargetCenterDeg!);
@@ -7674,6 +7711,40 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
           ),
           extraLinesData: ExtraLinesData(
             horizontalLines: [
+              if (_holdTargetCenterDeg == null && _restCenterDeg != null)
+                HorizontalLine(
+                  y: _entryDeltaThresholdDeg,
+                  strokeWidth: 1.3,
+                  color: const Color(0xFF7C3AED),
+                  dashArray: const [6, 4],
+                  label: HorizontalLineLabel(
+                    show: true,
+                    alignment: Alignment.topRight,
+                    style: const TextStyle(
+                      color: Color(0xFF7C3AED),
+                      fontWeight: FontWeight.w700,
+                      fontSize: 11,
+                    ),
+                    labelResolver: (_) => '+Entry',
+                  ),
+                ),
+              if (_holdTargetCenterDeg == null && _restCenterDeg != null)
+                HorizontalLine(
+                  y: -_entryDeltaThresholdDeg,
+                  strokeWidth: 1.3,
+                  color: const Color(0xFF7C3AED),
+                  dashArray: const [6, 4],
+                  label: HorizontalLineLabel(
+                    show: true,
+                    alignment: Alignment.bottomRight,
+                    style: const TextStyle(
+                      color: Color(0xFF7C3AED),
+                      fontWeight: FontWeight.w700,
+                      fontSize: 11,
+                    ),
+                    labelResolver: (_) => '-Entry',
+                  ),
+                ),
               if (_holdTargetCenterDeg != null)
                 HorizontalLine(
                   y: _holdTargetCenterDeg!,
@@ -7865,7 +7936,7 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
                 ),
                 const SizedBox(height: 12),
                 _buildBaselineSliderCard(
-                  label: 'Hold Entry Sensitivity',
+                  label: 'Hold Entry Threshold',
                   description:
                       'Controls how much inhale movement is needed before the app detects a hold.',
                   headlineValue:
