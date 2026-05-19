@@ -56,14 +56,18 @@ const double defaultMaximumHoldBandToleranceOffsetDeg = 2.0;
 const double defaultMaximumHoldVarianceLimitFloorDeg = 2.4;
 const double defaultMaximumHoldVarianceLimitVarianceMultiplier = 3.8;
 const double defaultMaximumHoldVarianceLimitOffsetDeg = 1.0;
-const double microBreathingWindowSec = 5.0;
+const double microBreathingPeakWindowSec = 6.0;
+const double microBreathingWindowSec = microBreathingPeakWindowSec;
 const int microBreathingWarningLimit = 3;
 const int microBreathingWarningCooldownMs = 4000;
 const int microBreathingAnalysisIntervalMs = 250;
-const int microBreathingMinWindowMs = 4000;
+const int microBreathingMinWindowMs = 5000;
+const int microBreathingSmoothingWindowSamples = 5;
 const double microBreathingInsideBandRatioMin = 0.70;
-const int microBreathingZeroCrossingThreshold = 3;
-const int microBreathingDerivativeSignChangeThreshold = 4;
+const int microBreathingMinPeakDistanceMs = 400;
+const int microBreathingMaxPeakDistanceMs = 3000;
+const int microBreathingValidTurningPointThreshold = 5;
+const String microBreathingDetectionMethod = 'peak_trough_oscillation';
 const String missionCompletePromptMessage =
     "You could optionally stop holding and finish today's session, but you can continue if you want to.";
 
@@ -114,26 +118,20 @@ class HoldPhaseSignalSample {
 
 class MicroBreathingDetectionResult {
   final double windowSec;
-  final double rollingRms;
-  final double rollingVariance;
-  final double peakToPeak;
-  final int zeroCrossingCount;
-  final int derivativeSignChangeCount;
+  final double robustPeakToPeak;
+  final int validPeakCount;
+  final int validTroughCount;
+  final int validTurningPointCount;
   final double insideBandRatio;
-  final bool unstable;
-  final bool oscillatory;
   final bool detected;
 
   const MicroBreathingDetectionResult({
     required this.windowSec,
-    required this.rollingRms,
-    required this.rollingVariance,
-    required this.peakToPeak,
-    required this.zeroCrossingCount,
-    required this.derivativeSignChangeCount,
+    required this.robustPeakToPeak,
+    required this.validPeakCount,
+    required this.validTroughCount,
+    required this.validTurningPointCount,
     required this.insideBandRatio,
-    required this.unstable,
-    required this.oscillatory,
     required this.detected,
   });
 }
@@ -141,10 +139,11 @@ class MicroBreathingDetectionResult {
 class MicroBreathingGuardState {
   final List<HoldPhaseSignalSample> windowSamples = <HoldPhaseSignalSample>[];
   final List<int> eventTimesMs = <int>[];
-  final List<double> rmsValues = <double>[];
-  final List<double> varianceValues = <double>[];
-  final List<double> peakToPeakValues = <double>[];
-  final List<int> zeroCrossingCounts = <int>[];
+  final List<double> robustPeakToPeakValues = <double>[];
+  final List<double> insideBandRatios = <double>[];
+  final List<int> validTurningPointCounts = <int>[];
+  final List<int> validPeakCounts = <int>[];
+  final List<int> validTroughCounts = <int>[];
   final List<double> warningMarkerSeconds = <double>[];
   DateTime? lastWarningAt;
   DateTime? lastAnalysisAt;
@@ -158,10 +157,11 @@ class MicroBreathingGuardState {
   void resetAll() {
     windowSamples.clear();
     eventTimesMs.clear();
-    rmsValues.clear();
-    varianceValues.clear();
-    peakToPeakValues.clear();
-    zeroCrossingCounts.clear();
+    robustPeakToPeakValues.clear();
+    insideBandRatios.clear();
+    validTurningPointCounts.clear();
+    validPeakCounts.clear();
+    validTroughCounts.clear();
     warningMarkerSeconds.clear();
     lastWarningAt = null;
     lastAnalysisAt = null;
@@ -184,10 +184,11 @@ class MicroBreathingGuardState {
     lastDetection = null;
     if (!keepHistory) {
       eventTimesMs.clear();
-      rmsValues.clear();
-      varianceValues.clear();
-      peakToPeakValues.clear();
-      zeroCrossingCounts.clear();
+      robustPeakToPeakValues.clear();
+      insideBandRatios.clear();
+      validTurningPointCounts.clear();
+      validPeakCounts.clear();
+      validTroughCounts.clear();
       warningMarkerSeconds.clear();
       warningCountTotal = 0;
     }
@@ -211,100 +212,224 @@ class MicroBreathingGuardUpdate {
   });
 }
 
-int _signalSign(double value, {double epsilon = 0.02}) {
-  if (value > epsilon) return 1;
-  if (value < -epsilon) return -1;
-  return 0;
+class _ResidualPoint {
+  final int timeMs;
+  final double value;
+
+  const _ResidualPoint({required this.timeMs, required this.value});
 }
 
-int countZeroCrossings(List<double> values) {
-  if (values.length < 2) return 0;
-  int crossings = 0;
-  int previousSign = _signalSign(values.first);
-  for (int index = 1; index < values.length; index += 1) {
-    final int currentSign = _signalSign(values[index]);
-    if (currentSign == 0) continue;
-    if (previousSign != 0 && currentSign != previousSign) {
-      crossings += 1;
-    }
-    previousSign = currentSign;
-  }
-  return crossings;
+class _TurningPoint {
+  final int timeMs;
+  final double value;
+  final bool isPeak;
+  final double prominence;
+
+  const _TurningPoint({
+    required this.timeMs,
+    required this.value,
+    required this.isPeak,
+    required this.prominence,
+  });
 }
 
-int countDerivativeSignChanges(List<double> values) {
-  if (values.length < 3) return 0;
-  int changes = 0;
-  int previousDerivativeSign = 0;
-  for (int index = 1; index < values.length; index += 1) {
-    final double diff = values[index] - values[index - 1];
-    final int derivativeSign = _signalSign(diff, epsilon: 0.01);
-    if (derivativeSign == 0) continue;
-    if (previousDerivativeSign != 0 &&
-        derivativeSign != previousDerivativeSign) {
-      changes += 1;
-    }
-    previousDerivativeSign = derivativeSign;
+double percentileOf(List<double> values, double percentile) {
+  if (values.isEmpty) return 0.0;
+  final List<double> sorted = List<double>.from(values)..sort();
+  final double clamped = percentile.clamp(0.0, 1.0);
+  final double rawIndex = (sorted.length - 1) * clamped;
+  final int lowerIndex = rawIndex.floor();
+  final int upperIndex = rawIndex.ceil();
+  if (lowerIndex == upperIndex) {
+    return sorted[lowerIndex];
   }
-  return changes;
+  final double weight = rawIndex - lowerIndex;
+  return sorted[lowerIndex] * (1.0 - weight) + sorted[upperIndex] * weight;
+}
+
+List<_ResidualPoint> _smoothResidualWindow(
+  List<HoldPhaseSignalSample> samples, {
+  int windowSize = microBreathingSmoothingWindowSamples,
+}) {
+  if (samples.isEmpty) return const <_ResidualPoint>[];
+  final int halfWindow = max(1, windowSize ~/ 2);
+  final List<_ResidualPoint> smoothed = <_ResidualPoint>[];
+  for (int index = 0; index < samples.length; index += 1) {
+    final int start = max(0, index - halfWindow);
+    final int end = min(samples.length - 1, index + halfWindow);
+    final List<double> values = <double>[];
+    for (int cursor = start; cursor <= end; cursor += 1) {
+      values.add(samples[cursor].angleDeltaDeg);
+    }
+    smoothed.add(
+      _ResidualPoint(timeMs: samples[index].timeMs, value: meanOf(values)),
+    );
+  }
+  final double localMedian = medianOf(
+    smoothed.map((point) => point.value).toList(),
+  );
+  return smoothed
+      .map(
+        (_ResidualPoint point) => _ResidualPoint(
+          timeMs: point.timeMs,
+          value: point.value - localMedian,
+        ),
+      )
+      .toList();
+}
+
+double _turningPointProminence(
+  List<_ResidualPoint> points,
+  int index, {
+  required bool isPeak,
+}) {
+  final int leftStart = max(0, index - 2);
+  final int rightEnd = min(points.length - 1, index + 2);
+  final List<double> leftValues = <double>[];
+  final List<double> rightValues = <double>[];
+  for (int cursor = leftStart; cursor < index; cursor += 1) {
+    leftValues.add(points[cursor].value);
+  }
+  for (int cursor = index + 1; cursor <= rightEnd; cursor += 1) {
+    rightValues.add(points[cursor].value);
+  }
+  if (leftValues.isEmpty || rightValues.isEmpty) return 0.0;
+  if (isPeak) {
+    final double leftMin = leftValues.reduce(min);
+    final double rightMin = rightValues.reduce(min);
+    return points[index].value - max(leftMin, rightMin);
+  }
+  final double leftMax = leftValues.reduce(max);
+  final double rightMax = rightValues.reduce(max);
+  return min(leftMax, rightMax) - points[index].value;
+}
+
+List<_TurningPoint> _detectValidTurningPoints({
+  required List<_ResidualPoint> points,
+  required double minPeakProminenceDeg,
+}) {
+  if (points.length < 3) return const <_TurningPoint>[];
+  final List<_TurningPoint> accepted = <_TurningPoint>[];
+
+  for (int index = 1; index < points.length - 1; index += 1) {
+    final double previous = points[index - 1].value;
+    final double current = points[index].value;
+    final double next = points[index + 1].value;
+    final bool isPeak = current > previous && current >= next;
+    final bool isTrough = current < previous && current <= next;
+    if (!isPeak && !isTrough) continue;
+
+    final double prominence = _turningPointProminence(
+      points,
+      index,
+      isPeak: isPeak,
+    );
+    if (prominence < minPeakProminenceDeg) continue;
+
+    final _TurningPoint candidate = _TurningPoint(
+      timeMs: points[index].timeMs,
+      value: current,
+      isPeak: isPeak,
+      prominence: prominence,
+    );
+
+    if (accepted.isEmpty) {
+      accepted.add(candidate);
+      continue;
+    }
+
+    final _TurningPoint previousPoint = accepted.last;
+    final int distanceMs = candidate.timeMs - previousPoint.timeMs;
+
+    if (distanceMs < microBreathingMinPeakDistanceMs) {
+      if (candidate.isPeak == previousPoint.isPeak) {
+        final bool moreExtreme = candidate.isPeak
+            ? candidate.value > previousPoint.value
+            : candidate.value < previousPoint.value;
+        if (moreExtreme) {
+          accepted[accepted.length - 1] = candidate;
+        }
+      }
+      continue;
+    }
+
+    if (candidate.isPeak == previousPoint.isPeak) {
+      final bool moreExtreme = candidate.isPeak
+          ? candidate.value > previousPoint.value
+          : candidate.value < previousPoint.value;
+      if (moreExtreme) {
+        accepted[accepted.length - 1] = candidate;
+      }
+      continue;
+    }
+
+    if (distanceMs > microBreathingMaxPeakDistanceMs) {
+      accepted
+        ..clear()
+        ..add(candidate);
+      continue;
+    }
+
+    accepted.add(candidate);
+  }
+
+  return accepted;
 }
 
 MicroBreathingDetectionResult? analyzeMicroBreathingWindow({
   required List<HoldPhaseSignalSample> samples,
   required double holdTargetCenterDeg,
-  required double effectiveRmsThreshold,
-  required double effectiveVarianceThreshold,
-  required double effectivePeakToPeakThreshold,
+  required double minPeakProminenceDeg,
+  required double peakToPeakThreshold,
 }) {
   if (samples.length < 2) return null;
   final int durationMs = samples.last.timeMs - samples.first.timeMs;
   if (durationMs < microBreathingMinWindowMs) return null;
 
-  final List<double> residuals = samples
+  final List<HoldPhaseSignalSample> centeredSamples = samples
       .map(
-        (HoldPhaseSignalSample sample) =>
-            sample.angleDeltaDeg - holdTargetCenterDeg,
+        (HoldPhaseSignalSample sample) => HoldPhaseSignalSample(
+          timeMs: sample.timeMs,
+          angleDeltaDeg: sample.angleDeltaDeg - holdTargetCenterDeg,
+          insideBand: sample.insideBand,
+        ),
       )
       .toList();
-  final double rollingRms = residuals.isEmpty
+  final List<_ResidualPoint> smoothedResiduals = _smoothResidualWindow(
+    centeredSamples,
+  );
+  final List<double> residualValues = smoothedResiduals
+      .map((_ResidualPoint point) => point.value)
+      .toList();
+  final double robustPeakToPeak = residualValues.isEmpty
       ? 0.0
-      : sqrt(
-          residuals.map((value) => value * value).reduce((a, b) => a + b) /
-              residuals.length,
-        );
-  final double rollingVariance = varianceOf(residuals);
-  final double peakToPeak = residuals.isEmpty
-      ? 0.0
-      : residuals.reduce(max) - residuals.reduce(min);
-  final int zeroCrossingCount = countZeroCrossings(residuals);
-  final int derivativeSignChangeCount = countDerivativeSignChanges(residuals);
+      : percentileOf(residualValues, 0.95) - percentileOf(residualValues, 0.05);
+  final List<_TurningPoint> turningPoints = _detectValidTurningPoints(
+    points: smoothedResiduals,
+    minPeakProminenceDeg: minPeakProminenceDeg,
+  );
+  final int validPeakCount = turningPoints
+      .where((_TurningPoint point) => point.isPeak)
+      .length;
+  final int validTroughCount = turningPoints.length - validPeakCount;
+  final int validTurningPointCount = turningPoints.length;
   final int insideCount = samples
       .where((HoldPhaseSignalSample sample) => sample.insideBand)
       .length;
   final double insideBandRatio = samples.isEmpty
       ? 0.0
       : insideCount / samples.length;
-  final bool unstable =
-      rollingRms > effectiveRmsThreshold ||
-      rollingVariance > effectiveVarianceThreshold ||
-      peakToPeak > effectivePeakToPeakThreshold;
-  final bool oscillatory =
-      zeroCrossingCount >= microBreathingZeroCrossingThreshold ||
-      derivativeSignChangeCount >= microBreathingDerivativeSignChangeThreshold;
   return MicroBreathingDetectionResult(
     windowSec: durationMs / 1000.0,
-    rollingRms: rollingRms,
-    rollingVariance: rollingVariance,
-    peakToPeak: peakToPeak,
-    zeroCrossingCount: zeroCrossingCount,
-    derivativeSignChangeCount: derivativeSignChangeCount,
+    robustPeakToPeak: robustPeakToPeak,
+    validPeakCount: validPeakCount,
+    validTroughCount: validTroughCount,
+    validTurningPointCount: validTurningPointCount,
     insideBandRatio: insideBandRatio,
-    unstable: unstable,
-    oscillatory: oscillatory,
     detected:
         insideBandRatio >= microBreathingInsideBandRatioMin &&
-        unstable &&
-        oscillatory,
+        validTurningPointCount >= microBreathingValidTurningPointThreshold &&
+        robustPeakToPeak >= peakToPeakThreshold,
   );
 }
 
@@ -315,9 +440,8 @@ MicroBreathingGuardUpdate updateMicroBreathingGuard({
   required double sampleAngleDeltaDeg,
   required bool insideBand,
   required double holdTargetCenterDeg,
-  required double effectiveRmsThreshold,
-  required double effectiveVarianceThreshold,
-  required double effectivePeakToPeakThreshold,
+  required double minPeakProminenceDeg,
+  required double peakToPeakThreshold,
   required double warningMarkerSeconds,
 }) {
   state.windowSamples.add(
@@ -346,9 +470,8 @@ MicroBreathingGuardUpdate updateMicroBreathingGuard({
   final MicroBreathingDetectionResult? detection = analyzeMicroBreathingWindow(
     samples: state.windowSamples,
     holdTargetCenterDeg: holdTargetCenterDeg,
-    effectiveRmsThreshold: effectiveRmsThreshold,
-    effectiveVarianceThreshold: effectiveVarianceThreshold,
-    effectivePeakToPeakThreshold: effectivePeakToPeakThreshold,
+    minPeakProminenceDeg: minPeakProminenceDeg,
+    peakToPeakThreshold: peakToPeakThreshold,
   );
   state.lastDetection = detection;
 
@@ -371,10 +494,11 @@ MicroBreathingGuardUpdate updateMicroBreathingGuard({
       state.warningCountTotal += 1;
       state.lastWarningAt = now;
       state.eventTimesMs.add(sampleTimeMs);
-      state.rmsValues.add(detection.rollingRms);
-      state.varianceValues.add(detection.rollingVariance);
-      state.peakToPeakValues.add(detection.peakToPeak);
-      state.zeroCrossingCounts.add(detection.zeroCrossingCount);
+      state.robustPeakToPeakValues.add(detection.robustPeakToPeak);
+      state.insideBandRatios.add(detection.insideBandRatio);
+      state.validTurningPointCounts.add(detection.validTurningPointCount);
+      state.validPeakCounts.add(detection.validPeakCount);
+      state.validTroughCounts.add(detection.validTroughCount);
       state.warningMarkerSeconds.add(warningMarkerSeconds);
       triggeredWarning = true;
     }
@@ -789,11 +913,13 @@ class BaselineAttemptRecord {
   final bool microBreathingRedoRequired;
   final List<int> microBreathingEventTimesMs;
   final double microBreathingWindowSec;
-  final List<double> microBreathingRmsValues;
-  final List<double> microBreathingVarianceValues;
-  final List<double> microBreathingPeakToPeakValues;
-  final List<int> microBreathingZeroCrossingCounts;
+  final List<double> microBreathingRobustPeakToPeakValues;
+  final List<double> microBreathingInsideBandRatios;
+  final List<int> microBreathingValidTurningPointCounts;
+  final List<int> microBreathingValidPeakCounts;
+  final List<int> microBreathingValidTroughCounts;
   final bool microBreathingDetectionEnabled;
+  final String microBreathingDetectionMethod;
   final String redoReason;
 
   const BaselineAttemptRecord({
@@ -820,11 +946,13 @@ class BaselineAttemptRecord {
     this.microBreathingRedoRequired = false,
     this.microBreathingEventTimesMs = const <int>[],
     this.microBreathingWindowSec = 5.0,
-    this.microBreathingRmsValues = const <double>[],
-    this.microBreathingVarianceValues = const <double>[],
-    this.microBreathingPeakToPeakValues = const <double>[],
-    this.microBreathingZeroCrossingCounts = const <int>[],
+    this.microBreathingRobustPeakToPeakValues = const <double>[],
+    this.microBreathingInsideBandRatios = const <double>[],
+    this.microBreathingValidTurningPointCounts = const <int>[],
+    this.microBreathingValidPeakCounts = const <int>[],
+    this.microBreathingValidTroughCounts = const <int>[],
     this.microBreathingDetectionEnabled = true,
+    this.microBreathingDetectionMethod = 'peak_trough_oscillation',
     this.redoReason = '',
   });
 
@@ -857,11 +985,15 @@ class BaselineAttemptRecord {
       'micro_breathing_redo_required': microBreathingRedoRequired,
       'micro_breathing_event_times_ms': microBreathingEventTimesMs,
       'micro_breathing_window_sec': microBreathingWindowSec,
-      'micro_breathing_rms_values': microBreathingRmsValues,
-      'micro_breathing_variance_values': microBreathingVarianceValues,
-      'micro_breathing_peak_to_peak_values': microBreathingPeakToPeakValues,
-      'micro_breathing_zero_crossing_counts': microBreathingZeroCrossingCounts,
+      'micro_breathing_robust_peak_to_peak_values':
+          microBreathingRobustPeakToPeakValues,
+      'micro_breathing_inside_band_ratios': microBreathingInsideBandRatios,
+      'micro_breathing_valid_turning_point_counts':
+          microBreathingValidTurningPointCounts,
+      'micro_breathing_valid_peak_counts': microBreathingValidPeakCounts,
+      'micro_breathing_valid_trough_counts': microBreathingValidTroughCounts,
       'micro_breathing_detection_enabled': microBreathingDetectionEnabled,
+      'micro_breathing_detection_method': microBreathingDetectionMethod,
       'redo_reason': redoReason,
       'threshold_settings_used': thresholdSettingsUsed.toJson(),
     };
@@ -946,28 +1078,44 @@ class BaselineAttemptRecord {
           (json['micro_breathing_window_sec'] as num?)?.toDouble() ??
           (json['microBreathingWindowSec'] as num?)?.toDouble() ??
           5.0,
-      microBreathingRmsValues:
-          ((json['micro_breathing_rms_values'] as List<dynamic>?) ??
-                  (json['microBreathingRmsValues'] as List<dynamic>?) ??
-                  const <dynamic>[])
-              .map((dynamic value) => (value as num).toDouble())
-              .toList(),
-      microBreathingVarianceValues:
-          ((json['micro_breathing_variance_values'] as List<dynamic>?) ??
-                  (json['microBreathingVarianceValues'] as List<dynamic>?) ??
-                  const <dynamic>[])
-              .map((dynamic value) => (value as num).toDouble())
-              .toList(),
-      microBreathingPeakToPeakValues:
-          ((json['micro_breathing_peak_to_peak_values'] as List<dynamic>?) ??
+      microBreathingRobustPeakToPeakValues:
+          ((json['micro_breathing_robust_peak_to_peak_values']
+                      as List<dynamic>?) ??
+                  (json['microBreathingRobustPeakToPeakValues']
+                      as List<dynamic>?) ??
+                  (json['micro_breathing_peak_to_peak_values']
+                      as List<dynamic>?) ??
                   (json['microBreathingPeakToPeakValues'] as List<dynamic>?) ??
                   const <dynamic>[])
               .map((dynamic value) => (value as num).toDouble())
               .toList(),
-      microBreathingZeroCrossingCounts:
-          ((json['micro_breathing_zero_crossing_counts'] as List<dynamic>?) ??
+      microBreathingInsideBandRatios:
+          ((json['micro_breathing_inside_band_ratios'] as List<dynamic>?) ??
+                  (json['microBreathingInsideBandRatios'] as List<dynamic>?) ??
+                  const <dynamic>[])
+              .map((dynamic value) => (value as num).toDouble())
+              .toList(),
+      microBreathingValidTurningPointCounts:
+          ((json['micro_breathing_valid_turning_point_counts']
+                      as List<dynamic>?) ??
+                  (json['microBreathingValidTurningPointCounts']
+                      as List<dynamic>?) ??
+                  (json['micro_breathing_zero_crossing_counts']
+                      as List<dynamic>?) ??
                   (json['microBreathingZeroCrossingCounts']
                       as List<dynamic>?) ??
+                  const <dynamic>[])
+              .map((dynamic value) => (value as num).toInt())
+              .toList(),
+      microBreathingValidPeakCounts:
+          ((json['micro_breathing_valid_peak_counts'] as List<dynamic>?) ??
+                  (json['microBreathingValidPeakCounts'] as List<dynamic>?) ??
+                  const <dynamic>[])
+              .map((dynamic value) => (value as num).toInt())
+              .toList(),
+      microBreathingValidTroughCounts:
+          ((json['micro_breathing_valid_trough_counts'] as List<dynamic>?) ??
+                  (json['microBreathingValidTroughCounts'] as List<dynamic>?) ??
                   const <dynamic>[])
               .map((dynamic value) => (value as num).toInt())
               .toList(),
@@ -975,6 +1123,10 @@ class BaselineAttemptRecord {
           json['micro_breathing_detection_enabled'] as bool? ??
           json['microBreathingDetectionEnabled'] as bool? ??
           true,
+      microBreathingDetectionMethod:
+          json['micro_breathing_detection_method'] as String? ??
+          json['microBreathingDetectionMethod'] as String? ??
+          'peak_trough_oscillation',
       redoReason:
           json['redo_reason'] as String? ?? json['redoReason'] as String? ?? '',
       thresholdSettingsUsed: BaselineThresholdSelection.fromJson(
@@ -1017,11 +1169,13 @@ class TrainingSessionSummary {
   final bool microBreathingRedoRequired;
   final List<int> microBreathingEventTimesMs;
   final double microBreathingWindowSec;
-  final List<double> microBreathingRmsValues;
-  final List<double> microBreathingVarianceValues;
-  final List<double> microBreathingPeakToPeakValues;
-  final List<int> microBreathingZeroCrossingCounts;
+  final List<double> microBreathingRobustPeakToPeakValues;
+  final List<double> microBreathingInsideBandRatios;
+  final List<int> microBreathingValidTurningPointCounts;
+  final List<int> microBreathingValidPeakCounts;
+  final List<int> microBreathingValidTroughCounts;
   final bool microBreathingDetectionEnabled;
+  final String microBreathingDetectionMethod;
   final String redoReason;
 
   const TrainingSessionSummary({
@@ -1056,11 +1210,13 @@ class TrainingSessionSummary {
     this.microBreathingRedoRequired = false,
     this.microBreathingEventTimesMs = const <int>[],
     this.microBreathingWindowSec = 5.0,
-    this.microBreathingRmsValues = const <double>[],
-    this.microBreathingVarianceValues = const <double>[],
-    this.microBreathingPeakToPeakValues = const <double>[],
-    this.microBreathingZeroCrossingCounts = const <int>[],
+    this.microBreathingRobustPeakToPeakValues = const <double>[],
+    this.microBreathingInsideBandRatios = const <double>[],
+    this.microBreathingValidTurningPointCounts = const <int>[],
+    this.microBreathingValidPeakCounts = const <int>[],
+    this.microBreathingValidTroughCounts = const <int>[],
     this.microBreathingDetectionEnabled = true,
+    this.microBreathingDetectionMethod = 'peak_trough_oscillation',
     this.redoReason = '',
   });
 
@@ -1099,11 +1255,15 @@ class TrainingSessionSummary {
       'microBreathingRedoRequired': microBreathingRedoRequired,
       'microBreathingEventTimesMs': microBreathingEventTimesMs,
       'microBreathingWindowSec': microBreathingWindowSec,
-      'microBreathingRmsValues': microBreathingRmsValues,
-      'microBreathingVarianceValues': microBreathingVarianceValues,
-      'microBreathingPeakToPeakValues': microBreathingPeakToPeakValues,
-      'microBreathingZeroCrossingCounts': microBreathingZeroCrossingCounts,
+      'microBreathingRobustPeakToPeakValues':
+          microBreathingRobustPeakToPeakValues,
+      'microBreathingInsideBandRatios': microBreathingInsideBandRatios,
+      'microBreathingValidTurningPointCounts':
+          microBreathingValidTurningPointCounts,
+      'microBreathingValidPeakCounts': microBreathingValidPeakCounts,
+      'microBreathingValidTroughCounts': microBreathingValidTroughCounts,
       'microBreathingDetectionEnabled': microBreathingDetectionEnabled,
+      'microBreathingDetectionMethod': microBreathingDetectionMethod,
       'redoReason': redoReason,
     };
   }
@@ -1156,28 +1316,39 @@ class TrainingSessionSummary {
               .toList(),
       microBreathingWindowSec:
           (json['microBreathingWindowSec'] as num?)?.toDouble() ?? 5.0,
-      microBreathingRmsValues:
-          ((json['microBreathingRmsValues'] as List<dynamic>?) ??
+      microBreathingRobustPeakToPeakValues:
+          ((json['microBreathingRobustPeakToPeakValues'] as List<dynamic>?) ??
+                  (json['microBreathingPeakToPeakValues'] as List<dynamic>?) ??
                   const <dynamic>[])
               .map((dynamic value) => (value as num).toDouble())
               .toList(),
-      microBreathingVarianceValues:
-          ((json['microBreathingVarianceValues'] as List<dynamic>?) ??
+      microBreathingInsideBandRatios:
+          ((json['microBreathingInsideBandRatios'] as List<dynamic>?) ??
                   const <dynamic>[])
               .map((dynamic value) => (value as num).toDouble())
               .toList(),
-      microBreathingPeakToPeakValues:
-          ((json['microBreathingPeakToPeakValues'] as List<dynamic>?) ??
+      microBreathingValidTurningPointCounts:
+          ((json['microBreathingValidTurningPointCounts'] as List<dynamic>?) ??
+                  (json['microBreathingZeroCrossingCounts']
+                      as List<dynamic>?) ??
                   const <dynamic>[])
-              .map((dynamic value) => (value as num).toDouble())
+              .map((dynamic value) => (value as num).toInt())
               .toList(),
-      microBreathingZeroCrossingCounts:
-          ((json['microBreathingZeroCrossingCounts'] as List<dynamic>?) ??
+      microBreathingValidPeakCounts:
+          ((json['microBreathingValidPeakCounts'] as List<dynamic>?) ??
+                  const <dynamic>[])
+              .map((dynamic value) => (value as num).toInt())
+              .toList(),
+      microBreathingValidTroughCounts:
+          ((json['microBreathingValidTroughCounts'] as List<dynamic>?) ??
                   const <dynamic>[])
               .map((dynamic value) => (value as num).toInt())
               .toList(),
       microBreathingDetectionEnabled:
           json['microBreathingDetectionEnabled'] as bool? ?? true,
+      microBreathingDetectionMethod:
+          json['microBreathingDetectionMethod'] as String? ??
+          'peak_trough_oscillation',
       redoReason: json['redoReason'] as String? ?? '',
     );
   }
@@ -3353,15 +3524,20 @@ class TrainingSessionStore {
                 microBreathingRedoRequired: summary.microBreathingRedoRequired,
                 microBreathingEventTimesMs: summary.microBreathingEventTimesMs,
                 microBreathingWindowSec: summary.microBreathingWindowSec,
-                microBreathingRmsValues: summary.microBreathingRmsValues,
-                microBreathingVarianceValues:
-                    summary.microBreathingVarianceValues,
-                microBreathingPeakToPeakValues:
-                    summary.microBreathingPeakToPeakValues,
-                microBreathingZeroCrossingCounts:
-                    summary.microBreathingZeroCrossingCounts,
+                microBreathingRobustPeakToPeakValues:
+                    summary.microBreathingRobustPeakToPeakValues,
+                microBreathingInsideBandRatios:
+                    summary.microBreathingInsideBandRatios,
+                microBreathingValidTurningPointCounts:
+                    summary.microBreathingValidTurningPointCounts,
+                microBreathingValidPeakCounts:
+                    summary.microBreathingValidPeakCounts,
+                microBreathingValidTroughCounts:
+                    summary.microBreathingValidTroughCounts,
                 microBreathingDetectionEnabled:
                     summary.microBreathingDetectionEnabled,
+                microBreathingDetectionMethod:
+                    summary.microBreathingDetectionMethod,
                 redoReason: summary.redoReason,
               )
             : summary,
@@ -3411,12 +3587,15 @@ class TrainingSessionStore {
       microBreathingRedoRequired: summary.microBreathingRedoRequired,
       microBreathingEventTimesMs: summary.microBreathingEventTimesMs,
       microBreathingWindowSec: summary.microBreathingWindowSec,
-      microBreathingRmsValues: summary.microBreathingRmsValues,
-      microBreathingVarianceValues: summary.microBreathingVarianceValues,
-      microBreathingPeakToPeakValues: summary.microBreathingPeakToPeakValues,
-      microBreathingZeroCrossingCounts:
-          summary.microBreathingZeroCrossingCounts,
+      microBreathingRobustPeakToPeakValues:
+          summary.microBreathingRobustPeakToPeakValues,
+      microBreathingInsideBandRatios: summary.microBreathingInsideBandRatios,
+      microBreathingValidTurningPointCounts:
+          summary.microBreathingValidTurningPointCounts,
+      microBreathingValidPeakCounts: summary.microBreathingValidPeakCounts,
+      microBreathingValidTroughCounts: summary.microBreathingValidTroughCounts,
       microBreathingDetectionEnabled: summary.microBreathingDetectionEnabled,
+      microBreathingDetectionMethod: summary.microBreathingDetectionMethod,
       redoReason: summary.redoReason,
     );
     await file.writeAsString(jsonEncode(stored.toJson()));
@@ -4362,11 +4541,16 @@ class HoldToneController {
 
   final AudioPlayer _holdPlayer = AudioPlayer(playerId: 'dibh-hold-tone');
   final AudioPlayer _alertPlayer = AudioPlayer(playerId: 'dibh-dropout-alert');
+  final AudioPlayer _warningPlayer = AudioPlayer(
+    playerId: 'dibh-stability-warning',
+  );
 
   String? _cachedTonePath;
   int? _cachedPitchKey;
   String? _cachedAlertPath;
   int? _cachedAlertPitchKey;
+  String? _cachedWarningPath;
+  int? _cachedWarningPitchKey;
 
   Future<void> start({required double pitchHz}) async {
     final String tonePath = await _ensureToneFile(pitchHz: pitchHz);
@@ -4405,12 +4589,31 @@ class HoldToneController {
     }
   }
 
+  Future<void> playStabilityWarningAlert({required double pitchHz}) async {
+    final String warningPath = await _ensureWarningFile(pitchHz: pitchHz);
+
+    try {
+      await _warningPlayer.stop();
+      await _warningPlayer.setReleaseMode(ReleaseMode.stop);
+      await _warningPlayer.setVolume(1.0);
+      await _warningPlayer.setSourceDeviceFile(
+        warningPath,
+        mimeType: 'audio/wav',
+      );
+      await _warningPlayer.resume();
+    } catch (error) {
+      debugPrint('Stability warning alert failed: $error');
+    }
+  }
+
   Future<void> dispose() async {
     await stop();
     try {
       await _alertPlayer.stop();
+      await _warningPlayer.stop();
       await _holdPlayer.dispose();
       await _alertPlayer.dispose();
+      await _warningPlayer.dispose();
     } catch (error) {
       debugPrint('Hold tone dispose failed: $error');
     }
@@ -4459,6 +4662,30 @@ class HoldToneController {
     return file.path;
   }
 
+  Future<String> _ensureWarningFile({required double pitchHz}) async {
+    final int pitchKey = (pitchHz.clamp(1.0, 20.0).toDouble() * 10).round();
+    if (_cachedWarningPath != null &&
+        _cachedWarningPitchKey == pitchKey &&
+        File(_cachedWarningPath!).existsSync()) {
+      return _cachedWarningPath!;
+    }
+
+    final Directory directory = await getTemporaryDirectory();
+    final File file = File(
+      '${directory.path}/dibh_stability_warning_$pitchKey.wav',
+    );
+    if (!file.existsSync()) {
+      await file.writeAsBytes(
+        _buildWarningWaveFile(pitchHz: pitchHz),
+        flush: true,
+      );
+    }
+
+    _cachedWarningPath = file.path;
+    _cachedWarningPitchKey = pitchKey;
+    return file.path;
+  }
+
   Uint8List _buildWaveFile({required double pitchHz}) {
     final double safePitch = pitchHz.clamp(1.0, 20.0).toDouble();
     final double firstToneHz = 360.0 + safePitch * 28.0;
@@ -4504,6 +4731,31 @@ class HoldToneController {
       amplitude: 0.68,
     );
     _appendSilence(samples, durationMs: 80);
+
+    return _encodeWave(samples);
+  }
+
+  Uint8List _buildWarningWaveFile({required double pitchHz}) {
+    final double safePitch = pitchHz.clamp(1.0, 20.0).toDouble();
+    final double baseHz = 920.0 + safePitch * 42.0;
+    final List<int> samples = <int>[];
+
+    _appendTone(samples, frequencyHz: baseHz, durationMs: 95, amplitude: 0.92);
+    _appendSilence(samples, durationMs: 45);
+    _appendTone(
+      samples,
+      frequencyHz: baseHz * 1.12,
+      durationMs: 95,
+      amplitude: 0.88,
+    );
+    _appendSilence(samples, durationMs: 45);
+    _appendTone(
+      samples,
+      frequencyHz: baseHz * 1.24,
+      durationMs: 120,
+      amplitude: 0.85,
+    );
+    _appendSilence(samples, durationMs: 65);
 
     return _encodeWave(samples);
   }
@@ -6674,6 +6926,7 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
 
   final FusedAngleTracker _tracker = FusedAngleTracker();
   final HapticPulseController _haptics = HapticPulseController();
+  final HoldToneController _warningTone = HoldToneController();
   final ValueNotifier<int> _liveChartRevision = ValueNotifier<int>(0);
 
   final TextEditingController _ratioController = TextEditingController(
@@ -6770,6 +7023,7 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
     _liveChartRevision.dispose();
     unawaited(_stopSensors());
     unawaited(_haptics.stop());
+    unawaited(_warningTone.dispose());
     super.dispose();
   }
 
@@ -6801,13 +7055,22 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
     return _holdBandHalfWidthDeg.clamp(0.5, 6.0).toDouble();
   }
 
-  double get _effectivePeakToPeakThresholdDeg {
+  double get _microBreathingMinPeakProminenceDeg {
     final double halfWidth =
         (_effectiveHoldBandHalfWidthDeg ?? _holdBandHalfWidthDeg).clamp(
           0.5,
           6.0,
         );
-    return (halfWidth * 0.75 * _stabilityMultiplier).clamp(0.35, 12.0);
+    return max(0.10, halfWidth * 0.15);
+  }
+
+  double get _microBreathingPeakToPeakThresholdDeg {
+    final double halfWidth =
+        (_effectiveHoldBandHalfWidthDeg ?? _holdBandHalfWidthDeg).clamp(
+          0.5,
+          6.0,
+        );
+    return max(0.20, halfWidth * 0.35);
   }
 
   double? get _effectiveRmsThresholdDeg {
@@ -6946,6 +7209,12 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
     final int? parsed = int.tryParse(_amplitudeController.text.trim());
     if (parsed == null) return fallback;
     return parsed.clamp(1, 255);
+  }
+
+  double _currentWarningPitchHz() {
+    final double? parsed = double.tryParse(_pitchController.text.trim());
+    if (parsed == null || parsed <= 0 || !parsed.isFinite) return 6.0;
+    return parsed;
   }
 
   double _safeCurrentPitchHz(double fallback) {
@@ -7137,67 +7406,17 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
     _baselineAttemptPhase = BaselineAttemptPhase.outOfRange;
   }
 
-  Future<void> _showBaselineRedoPrompt() async {
-    if (!mounted) return;
-    final bool? shouldRedo = await showDialog<bool>(
-      context: context,
-      builder: (BuildContext dialogContext) {
-        return AlertDialog(
-          title: const Text('Hold stability needs a reset'),
-          content: const Text(
-            'We detected repeated small breathing movements during the hold. Please redo this set and try to keep your chest still after the hold cue.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(false),
-              child: const Text('Review Signal'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(dialogContext).pop(true),
-              child: const Text('Redo Set'),
-            ),
-          ],
-        );
-      },
-    );
-    if (shouldRedo == true) {
-      await _startTest();
-    } else if (mounted) {
-      setState(() {});
-    }
-  }
-
-  Future<void> _triggerBaselineMicroBreathingWarning({
-    required DateTime now,
-  }) async {
+  Future<void> _triggerBaselineMicroBreathingWarning() async {
     final int warningCount = _baselineMicroBreathing.warningCountCurrentSet;
-    _baselineAttemptPhase = warningCount >= microBreathingWarningLimit
-        ? BaselineAttemptPhase.redoRequired
-        : BaselineAttemptPhase.microBreathingWarning;
+    _baselineAttemptPhase = BaselineAttemptPhase.microBreathingWarning;
     _statusMessage = warningCount >= microBreathingWarningLimit
-        ? 'Hold stability needs a reset. Please redo this set and try to keep your chest still after the hold cue.'
-        : 'Small breathing movement detected. Try to keep your hold still.';
+        ? 'Repeated small breathing-like movement detected. Try to keep your hold still.'
+        : 'Small breathing-like movement detected. Try to keep your hold still.';
     await playMicroBreathingWarningFeedback();
+    await _warningTone.playStabilityWarningAlert(
+      pitchHz: _currentWarningPitchHz(),
+    );
     _refreshLiveMonitorMetrics(force: true);
-
-    if (warningCount >= microBreathingWarningLimit) {
-      _baselineMicroBreathing.redoRequired = true;
-      _baselineMicroBreathing.redoReason = 'micro_breathing_like_motion';
-      await _stopSensors();
-      await _haptics.stop();
-      _isTesting = false;
-      _trialActive = false;
-      _holdCandidateStartedAt = null;
-      _holdExitStartedAt = null;
-      _holdCandidateGlitches = 0;
-      _trialStartedAt = null;
-      _currentTrialElapsedSeconds = 0.0;
-      _currentAttemptStartedAt = now;
-      if (mounted) {
-        setState(() {});
-      }
-      await _showBaselineRedoPrompt();
-    }
   }
 
   Future<bool> _evaluateBaselineMicroBreathing({
@@ -7218,14 +7437,12 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
       sampleAngleDeltaDeg: angleDeltaDeg,
       insideBand: insideBand,
       holdTargetCenterDeg: _holdTargetCenterDeg!,
-      effectiveRmsThreshold: _effectiveRmsThresholdDeg ?? double.infinity,
-      effectiveVarianceThreshold:
-          _effectiveVarianceThresholdDeg ?? double.infinity,
-      effectivePeakToPeakThreshold: _effectivePeakToPeakThresholdDeg,
+      minPeakProminenceDeg: _microBreathingMinPeakProminenceDeg,
+      peakToPeakThreshold: _microBreathingPeakToPeakThresholdDeg,
       warningMarkerSeconds: sampleTimeMs / 1000.0,
     );
     if (update.triggeredWarning) {
-      await _triggerBaselineMicroBreathingWarning(now: now);
+      await _triggerBaselineMicroBreathingWarning();
       return true;
     }
     return false;
@@ -7367,25 +7584,29 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
       thresholdSettingsUsed: thresholdSelection,
       microBreathingWarningCount:
           _baselineMicroBreathing.warningCountCurrentSet,
-      microBreathingRedoRequired: _baselineMicroBreathing.redoRequired,
+      microBreathingRedoRequired: false,
       microBreathingEventTimesMs: List<int>.from(
         _baselineMicroBreathing.eventTimesMs,
       ),
       microBreathingWindowSec: microBreathingWindowSec,
-      microBreathingRmsValues: List<double>.from(
-        _baselineMicroBreathing.rmsValues,
+      microBreathingRobustPeakToPeakValues: List<double>.from(
+        _baselineMicroBreathing.robustPeakToPeakValues,
       ),
-      microBreathingVarianceValues: List<double>.from(
-        _baselineMicroBreathing.varianceValues,
+      microBreathingInsideBandRatios: List<double>.from(
+        _baselineMicroBreathing.insideBandRatios,
       ),
-      microBreathingPeakToPeakValues: List<double>.from(
-        _baselineMicroBreathing.peakToPeakValues,
+      microBreathingValidTurningPointCounts: List<int>.from(
+        _baselineMicroBreathing.validTurningPointCounts,
       ),
-      microBreathingZeroCrossingCounts: List<int>.from(
-        _baselineMicroBreathing.zeroCrossingCounts,
+      microBreathingValidPeakCounts: List<int>.from(
+        _baselineMicroBreathing.validPeakCounts,
+      ),
+      microBreathingValidTroughCounts: List<int>.from(
+        _baselineMicroBreathing.validTroughCounts,
       ),
       microBreathingDetectionEnabled: true,
-      redoReason: _baselineMicroBreathing.redoReason ?? '',
+      microBreathingDetectionMethod: microBreathingDetectionMethod,
+      redoReason: '',
     );
     await BaselineDataService.saveAttemptRecord(record);
     _baselineAttemptRecords
@@ -7711,12 +7932,16 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
         microBreathingRedoRequired: existing.microBreathingRedoRequired,
         microBreathingEventTimesMs: existing.microBreathingEventTimesMs,
         microBreathingWindowSec: existing.microBreathingWindowSec,
-        microBreathingRmsValues: existing.microBreathingRmsValues,
-        microBreathingVarianceValues: existing.microBreathingVarianceValues,
-        microBreathingPeakToPeakValues: existing.microBreathingPeakToPeakValues,
-        microBreathingZeroCrossingCounts:
-            existing.microBreathingZeroCrossingCounts,
+        microBreathingRobustPeakToPeakValues:
+            existing.microBreathingRobustPeakToPeakValues,
+        microBreathingInsideBandRatios: existing.microBreathingInsideBandRatios,
+        microBreathingValidTurningPointCounts:
+            existing.microBreathingValidTurningPointCounts,
+        microBreathingValidPeakCounts: existing.microBreathingValidPeakCounts,
+        microBreathingValidTroughCounts:
+            existing.microBreathingValidTroughCounts,
         microBreathingDetectionEnabled: existing.microBreathingDetectionEnabled,
+        microBreathingDetectionMethod: existing.microBreathingDetectionMethod,
         redoReason: existing.redoReason,
       );
       _baselineAttemptRecords[recordIndex] = updatedRecord;
@@ -7932,7 +8157,7 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
         }
         _statusMessage = stableEnough
             ? 'Within range. Keep holding.'
-            : 'Small breathing movement detected. Try to keep your hold still.';
+            : 'Small breathing-like movement detected. Try to keep your hold still.';
         return;
       }
 
@@ -8221,10 +8446,10 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
       return 'Capturing resting position...';
     }
     if (_baselineAttemptPhase == BaselineAttemptPhase.redoRequired) {
-      return 'Repeated small breathing movements were detected. Please redo this set.';
+      return 'Repeated small breathing-like movements were detected. Please redo this set.';
     }
     if (_baselineAttemptPhase == BaselineAttemptPhase.microBreathingWarning) {
-      return 'Small breathing movement detected. Try to keep your hold still.';
+      return 'Small breathing-like movement detected. Try to keep your hold still.';
     }
     if (_holdTargetCenterDeg != null && _trialActive) {
       return _statusMessage;
@@ -12664,14 +12889,11 @@ class _RecorderPageState extends State<RecorderPage> {
   int get _maximumThresholdMs =>
       (widget.setupResult.averageMaximumHoldSeconds * 1000).round();
 
-  double get _recorderEffectiveRmsThresholdDeg =>
-      _sensitivitySettings.holdVarianceThresholdDeg;
+  double get _recorderMicroBreathingMinPeakProminenceDeg =>
+      max(0.10, _sensitivitySettings.holdBandHalfWidthDeg * 0.15);
 
-  double get _recorderEffectiveVarianceThresholdDeg =>
-      pow(_sensitivitySettings.holdVarianceThresholdDeg, 2).toDouble();
-
-  double get _recorderEffectivePeakToPeakThresholdDeg =>
-      (_sensitivitySettings.holdBandHalfWidthDeg * 0.75).clamp(0.35, 12.0);
+  double get _recorderMicroBreathingPeakToPeakThresholdDeg =>
+      max(0.20, _sensitivitySettings.holdBandHalfWidthDeg * 0.35);
 
   void _resetCsv() {
     _csvLines
@@ -12691,8 +12913,9 @@ class _RecorderPageState extends State<RecorderPage> {
         'full_recalibration_triggered,threshold_source,'
         'micro_breathing_warning_count,micro_breathing_redo_required,'
         'micro_breathing_event_times_ms,micro_breathing_window_sec,'
-        'micro_breathing_rms_values,micro_breathing_variance_values,'
-        'micro_breathing_peak_to_peak_values,micro_breathing_zero_crossing_counts,'
+        'micro_breathing_robust_peak_to_peak_values,micro_breathing_inside_band_ratios,'
+        'micro_breathing_valid_turning_point_counts,micro_breathing_valid_peak_counts,'
+        'micro_breathing_valid_trough_counts,micro_breathing_detection_method,'
         'micro_breathing_detection_enabled,redo_reason',
       );
   }
@@ -12852,10 +13075,12 @@ class _RecorderPageState extends State<RecorderPage> {
         '${_microBreathingRedoEverTriggered || _recorderMicroBreathing.redoRequired},'
         '${csvList<int>(_recorderMicroBreathing.eventTimesMs)},'
         '${microBreathingWindowSec.toStringAsFixed(1)},'
-        '${csvList<String>(_recorderMicroBreathing.rmsValues.map((double value) => value.toStringAsFixed(4)))},'
-        '${csvList<String>(_recorderMicroBreathing.varianceValues.map((double value) => value.toStringAsFixed(4)))},'
-        '${csvList<String>(_recorderMicroBreathing.peakToPeakValues.map((double value) => value.toStringAsFixed(4)))},'
-        '${csvList<int>(_recorderMicroBreathing.zeroCrossingCounts)},'
+        '${csvList<String>(_recorderMicroBreathing.robustPeakToPeakValues.map((double value) => value.toStringAsFixed(4)))},'
+        '${csvList<String>(_recorderMicroBreathing.insideBandRatios.map((double value) => value.toStringAsFixed(4)))},'
+        '${csvList<int>(_recorderMicroBreathing.validTurningPointCounts)},'
+        '${csvList<int>(_recorderMicroBreathing.validPeakCounts)},'
+        '${csvList<int>(_recorderMicroBreathing.validTroughCounts)},'
+        '${csvEscape(microBreathingDetectionMethod)},'
         'true,'
         '${csvEscape(_recorderMicroBreathing.redoReason ?? '')}';
   }
@@ -12926,19 +13151,23 @@ class _RecorderPageState extends State<RecorderPage> {
         _recorderMicroBreathing.eventTimesMs,
       ),
       microBreathingWindowSec: microBreathingWindowSec,
-      microBreathingRmsValues: List<double>.from(
-        _recorderMicroBreathing.rmsValues,
+      microBreathingRobustPeakToPeakValues: List<double>.from(
+        _recorderMicroBreathing.robustPeakToPeakValues,
       ),
-      microBreathingVarianceValues: List<double>.from(
-        _recorderMicroBreathing.varianceValues,
+      microBreathingInsideBandRatios: List<double>.from(
+        _recorderMicroBreathing.insideBandRatios,
       ),
-      microBreathingPeakToPeakValues: List<double>.from(
-        _recorderMicroBreathing.peakToPeakValues,
+      microBreathingValidTurningPointCounts: List<int>.from(
+        _recorderMicroBreathing.validTurningPointCounts,
       ),
-      microBreathingZeroCrossingCounts: List<int>.from(
-        _recorderMicroBreathing.zeroCrossingCounts,
+      microBreathingValidPeakCounts: List<int>.from(
+        _recorderMicroBreathing.validPeakCounts,
+      ),
+      microBreathingValidTroughCounts: List<int>.from(
+        _recorderMicroBreathing.validTroughCounts,
       ),
       microBreathingDetectionEnabled: true,
+      microBreathingDetectionMethod: microBreathingDetectionMethod,
       redoReason: _recorderMicroBreathing.redoReason ?? '',
     );
   }
@@ -13048,7 +13277,7 @@ class _RecorderPageState extends State<RecorderPage> {
         return AlertDialog(
           title: const Text('Hold stability needs a reset'),
           content: const Text(
-            'We detected repeated small breathing movements during the hold. Please redo this set and try to keep your chest still after the hold cue.',
+            'We detected repeated small breathing-like movements during the hold. Please redo this set and try to keep your chest still after the hold cue.',
           ),
           actions: [
             TextButton(
@@ -13097,10 +13326,12 @@ class _RecorderPageState extends State<RecorderPage> {
     required DateTime now,
   }) async {
     _statusMessage =
-        'Small breathing movement detected. Try to keep your hold still.';
+        'Small breathing-like movement detected. Try to keep your hold still.';
     _appendCsvEvent('micro_breathing_warning');
     await playMicroBreathingWarningFeedback();
-    await _holdTone.playDropoutAlert(pitchHz: widget.setupResult.hapticPitchHz);
+    await _holdTone.playStabilityWarningAlert(
+      pitchHz: widget.setupResult.hapticPitchHz,
+    );
     if (_recorderMicroBreathing.warningCountCurrentSet >=
         microBreathingWarningLimit) {
       await _pauseRecorderForRedoRequired();
@@ -13130,9 +13361,8 @@ class _RecorderPageState extends State<RecorderPage> {
       sampleAngleDeltaDeg: angleDeg,
       insideBand: insideBand,
       holdTargetCenterDeg: widget.alignmentProfile.sessionTargetHoldCenter!,
-      effectiveRmsThreshold: _recorderEffectiveRmsThresholdDeg,
-      effectiveVarianceThreshold: _recorderEffectiveVarianceThresholdDeg,
-      effectivePeakToPeakThreshold: _recorderEffectivePeakToPeakThresholdDeg,
+      minPeakProminenceDeg: _recorderMicroBreathingMinPeakProminenceDeg,
+      peakToPeakThreshold: _recorderMicroBreathingPeakToPeakThresholdDeg,
       warningMarkerSeconds: sampleTimeMs / 1000.0,
     );
     if (update.triggeredWarning) {
@@ -13284,7 +13514,7 @@ class _RecorderPageState extends State<RecorderPage> {
             !_missionCompleted) {
           _statusMessage = varianceOkExit
               ? 'Hold detected. Keep holding.'
-              : 'Small breathing movement detected. Try to keep your hold still.';
+              : 'Small breathing-like movement detected. Try to keep your hold still.';
         }
         return;
       }
