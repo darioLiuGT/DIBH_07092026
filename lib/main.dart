@@ -6174,12 +6174,16 @@ class PredeterminedSetupPage extends StatefulWidget {
 
 class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
   static const Duration _samplePeriod = Duration(milliseconds: 10);
+  static const Duration _liveMetricsRefreshInterval = Duration(
+    milliseconds: 250,
+  );
   static const int _requiredTrials = 3;
   static const int _holdCandidateGlitchTolerance =
       4; //在候选 hold 期间, 允许 几次小 glitch, 不会立刻取消候选状态
 
   final FusedAngleTracker _tracker = FusedAngleTracker();
   final HapticPulseController _haptics = HapticPulseController();
+  final ValueNotifier<int> _liveChartRevision = ValueNotifier<int>(0);
 
   final TextEditingController _ratioController = TextEditingController(
     text: '70',
@@ -6246,6 +6250,7 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
   bool _latestEntryStabilityOk = false;
   double? _entryMagnitudeAtHoldDetected;
   String? _holdEntryMethod;
+  DateTime? _lastLiveMetricsRefreshAt;
   double _currentTrialElapsedSeconds = 0.0;
   int? _pendingTrialNumber;
   double? _pendingMeasuredDurationSeconds;
@@ -6269,6 +6274,7 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
     _amplitudeController.dispose();
     _pitchController.dispose();
     _trialReviewController.dispose();
+    _liveChartRevision.dispose();
     unawaited(_stopSensors());
     unawaited(_haptics.stop());
     super.dispose();
@@ -6576,7 +6582,9 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
     _latestEntryStabilityOk = false;
     _entryMagnitudeAtHoldDetected = null;
     _holdEntryMethod = null;
+    _lastLiveMetricsRefreshAt = null;
     _baselineAttemptPhase = BaselineAttemptPhase.idle;
+    _notifyLiveChartChanged();
   }
 
   void _appendLivePoint(DateTime now) {
@@ -6588,6 +6596,24 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
     if (_liveSignalSpots.length > maxPoints) {
       _liveSignalSpots.removeRange(0, _liveSignalSpots.length - maxPoints);
     }
+  }
+
+  void _notifyLiveChartChanged() {
+    if (!mounted) return;
+    _liveChartRevision.value += 1;
+  }
+
+  void _refreshLiveMonitorMetrics({bool force = false}) {
+    if (!mounted) return;
+    final DateTime now = DateTime.now();
+    if (!force &&
+        _lastLiveMetricsRefreshAt != null &&
+        now.difference(_lastLiveMetricsRefreshAt!) <
+            _liveMetricsRefreshInterval) {
+      return;
+    }
+    _lastLiveMetricsRefreshAt = now;
+    setState(() {});
   }
 
   void _updatePhaseLabel({
@@ -6694,6 +6720,7 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
       amplitude: _currentAmplitude(),
       pitchHz: _currentPitchHz(),
     );
+    _refreshLiveMonitorMetrics(force: true);
   }
 
   Future<void> _recordCompletedBaselineAttempt() async {
@@ -6767,6 +6794,7 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
       _currentAttemptStartedAt = null;
     }
     _statusMessage = statusMessage ?? _statusMessage;
+    _refreshLiveMonitorMetrics(force: true);
   }
 
   Future<void> _manuallyStopAttempt() async {
@@ -6804,10 +6832,8 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
           invertSign: _invertFusionSign,
         );
         await _processMaximumThresholdSample();
-
-        if (mounted) {
-          setState(() {});
-        }
+        _notifyLiveChartChanged();
+        _refreshLiveMonitorMetrics();
       },
       onError: (Object error) =>
           debugPrint('Predetermined setup gyroscope error: $error'),
@@ -6977,6 +7003,7 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
       _baselineAttemptPhase = BaselineAttemptPhase.restCapture;
       _statusMessage = 'Capturing resting position...';
     });
+    _refreshLiveMonitorMetrics(force: true);
 
     await _persistBaselineState(
       baselineStatus: _trials.isEmpty ? 'in_progress' : 'in_progress',
@@ -7541,15 +7568,6 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
     return 'Balanced';
   }
 
-  String _entryStabilityLabel() {
-    if (_holdTargetCenterDeg != null) return 'Locked';
-    if (_latestEntryVelocityOk && _latestEntryStabilityOk) return 'Ready';
-    if (_latestEntryMagnitudeDeg < _entryDeltaThresholdDeg) {
-      return 'Not reached';
-    }
-    return 'Waiting';
-  }
-
   String _entryReasonText() {
     if (_restCenterDeg == null) {
       return 'Capturing resting position...';
@@ -7569,6 +7587,124 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
       return 'Hold position reached, but the signal is still settling.';
     }
     return 'Hold position reached. Waiting for stability...';
+  }
+
+  (String, Color) _baselineStatusDisplayChip() {
+    final (_, Color color) = _baselineStatusChip();
+    switch (_baselineAttemptPhase) {
+      case BaselineAttemptPhase.restCapture:
+        return ('Rest', color);
+      case BaselineAttemptPhase.inhaleAndHold:
+      case BaselineAttemptPhase.inhaleDeeper:
+        return ('Inhale', color);
+      case BaselineAttemptPhase.waitingForStability:
+        return ('Waiting', color);
+      case BaselineAttemptPhase.holdDetected:
+        return ('Locked', color);
+      case BaselineAttemptPhase.withinRange:
+        return ('Within', color);
+      case BaselineAttemptPhase.outOfRange:
+        return ('Out', color);
+      case BaselineAttemptPhase.unstableMovement:
+        return ('Unstable', color);
+      case BaselineAttemptPhase.holdEnded:
+        return ('Ended', color);
+      case BaselineAttemptPhase.idle:
+        return ('Ready', color);
+    }
+  }
+
+  String _liveStabilitySummary() {
+    if (_holdTargetCenterDeg != null) return 'Locked';
+    if (_latestEntryMagnitudeDeg < _entryDeltaThresholdDeg) return 'Inhale';
+    if (_latestEntryVelocityOk && _latestEntryStabilityOk) return 'Ready';
+    return 'Waiting';
+  }
+
+  Widget _buildLiveMetricCard({
+    required String label,
+    required String value,
+    String? subtitle,
+  }) {
+    return SizedBox(
+      height: 104,
+      child: Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: const Color(0xFFF8FAFC),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: const Color(0xFFD9E3F0)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 12, color: Colors.black54),
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              width: 92,
+              child: Text(
+                value,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w700,
+                  fontFeatures: [FontFeature.tabularFigures()],
+                ),
+              ),
+            ),
+            const Spacer(),
+            if (subtitle != null)
+              Text(
+                subtitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 12, color: Colors.black45),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLiveMonitorSummaryTile({
+    required String label,
+    required String value,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF8FAFC),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFD9E3F0)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 11, color: Colors.black54),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontWeight: FontWeight.w700,
+              fontFeatures: [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _buildBaselineSliderCard({
@@ -7623,9 +7759,10 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
   }
 
   Widget _buildLiveSignalChart() {
+    const double chartHeight = 240;
     if (_liveSignalSpots.isEmpty) {
       return Container(
-        height: 260,
+        height: chartHeight,
         alignment: Alignment.center,
         decoration: BoxDecoration(
           color: const Color(0xFFF8FAFC),
@@ -7657,7 +7794,7 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
     final double maxY = (yValues.reduce(max) + 1.5);
 
     return Container(
-      height: 280,
+      height: chartHeight,
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: const Color(0xFFF8FAFC),
@@ -8147,125 +8284,178 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _buildLiveSignalChart(),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Builder(
-                      builder: (BuildContext context) {
-                        final (String label, Color color) =
-                            _baselineStatusChip();
-                        return Chip(
-                          label: Text(label),
-                          backgroundColor: color.withValues(alpha: 0.12),
-                          labelStyle: TextStyle(
-                            color: color,
-                            fontWeight: FontWeight.w700,
-                          ),
-                          side: BorderSide(color: color.withValues(alpha: 0.3)),
-                        );
-                      },
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        _restCenterDeg == null
-                            ? 'Rest center will be captured at the start of the test.'
-                            : 'Rest center ${_restCenterDeg!.toStringAsFixed(1)}° • Hold target ${_holdTargetCenterDeg?.toStringAsFixed(1) ?? '--'}°',
-                        style: const TextStyle(color: Colors.black54),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF8FAFC),
-                    borderRadius: BorderRadius.circular(18),
-                    border: Border.all(color: const Color(0xFFD9E3F0)),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                SizedBox(
+                  height: 40,
+                  child: Row(
                     children: [
-                      Text(
-                        'Current inhale change: ${_latestEntryMagnitudeDeg.toStringAsFixed(1)}° (signed ${_latestSignedEntryDeltaDeg.toStringAsFixed(1)}°)',
-                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      Builder(
+                        builder: (BuildContext context) {
+                          final (String label, Color color) =
+                              _baselineStatusDisplayChip();
+                          return SizedBox(
+                            width: 112,
+                            child: Container(
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                color: color.withValues(alpha: 0.12),
+                                borderRadius: BorderRadius.circular(999),
+                                border: Border.all(
+                                  color: color.withValues(alpha: 0.30),
+                                ),
+                              ),
+                              child: Text(
+                                label,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: color,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          );
+                        },
                       ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Required to enter hold: ≥ ${_entryDeltaThresholdDeg.toStringAsFixed(1)}°',
-                        style: const TextStyle(
-                          color: Colors.black87,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      LinearProgressIndicator(
-                        value: _holdTargetCenterDeg != null
-                            ? 1.0
-                            : _entryProgress,
-                        minHeight: 10,
-                        borderRadius: BorderRadius.circular(999),
-                        backgroundColor: const Color(0xFFE2E8F0),
-                        valueColor: AlwaysStoppedAnimation<Color>(
-                          _holdTargetCenterDeg != null
-                              ? const Color(0xFF0F766E)
-                              : const Color(0xFF2563EB),
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      Text(
-                        'Stability: ${_entryStabilityLabel()} • Velocity ${_latestEntryVelocityOk ? 'OK' : 'Too fast'} • Signal ${_latestEntryStabilityOk ? 'Stable' : 'Settling'}',
-                        style: const TextStyle(color: Colors.black54),
-                      ),
-                      if (_holdTargetCenterDeg == null &&
-                          _latestEntryMagnitudeDeg >= _entryDeltaThresholdDeg)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 6),
-                          child: Text(
-                            'Stable window: ${min(_entryStableProgressMs, _thresholdSettings.holdStableRequiredMs)} / ${_thresholdSettings.holdStableRequiredMs} ms',
-                            style: const TextStyle(color: Colors.black54),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: SizedBox(
+                          height: 40,
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              _restCenterDeg == null
+                                  ? 'Rest center will be captured at the start of the test.'
+                                  : 'Rest ${_restCenterDeg!.toStringAsFixed(1)}° • Target ${_holdTargetCenterDeg?.toStringAsFixed(1) ?? '--'}°',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(color: Colors.black54),
+                            ),
                           ),
-                        ),
-                      const SizedBox(height: 6),
-                      Text(
-                        _entryReasonText(),
-                        style: const TextStyle(
-                          color: Colors.black87,
-                          fontWeight: FontWeight.w600,
                         ),
                       ),
                     ],
                   ),
                 ),
-                const SizedBox(height: 10),
-                Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF8FAFC),
-                    borderRadius: BorderRadius.circular(18),
-                    border: Border.all(color: const Color(0xFFD9E3F0)),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _buildLiveMetricCard(
+                        label: 'Current',
+                        value:
+                            '${_latestEntryMagnitudeDeg.toStringAsFixed(1)}°',
+                        subtitle:
+                            'Signed ${_latestSignedEntryDeltaDeg.toStringAsFixed(1)}°',
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: _buildLiveMetricCard(
+                        label: 'Required',
+                        value:
+                            '≥ ${_entryDeltaThresholdDeg.toStringAsFixed(1)}°',
+                        subtitle: 'Entry threshold',
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: _buildLiveMetricCard(
+                        label: 'Stability',
+                        value: _liveStabilitySummary(),
+                        subtitle: _holdTargetCenterDeg != null
+                            ? 'Target locked'
+                            : _latestEntryVelocityOk
+                            ? (_latestEntryStabilityOk
+                                  ? 'Stable signal'
+                                  : 'Signal settling')
+                            : 'Velocity too fast',
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                ValueListenableBuilder<int>(
+                  valueListenable: _liveChartRevision,
+                  builder: (BuildContext context, int _, Widget? child) {
+                    return _buildLiveSignalChart();
+                  },
+                ),
+                const SizedBox(height: 12),
+                LinearProgressIndicator(
+                  value: _holdTargetCenterDeg != null ? 1.0 : _entryProgress,
+                  minHeight: 10,
+                  borderRadius: BorderRadius.circular(999),
+                  backgroundColor: const Color(0xFFE2E8F0),
+                  valueColor: AlwaysStoppedAnimation<Color>(
+                    _holdTargetCenterDeg != null
+                        ? const Color(0xFF0F766E)
+                        : const Color(0xFF2563EB),
                   ),
-                  child: Wrap(
-                    spacing: 18,
-                    runSpacing: 8,
+                ),
+                const SizedBox(height: 10),
+                SizedBox(
+                  height: 44,
+                  child: Text(
+                    _holdTargetCenterDeg == null &&
+                            _latestEntryMagnitudeDeg >= _entryDeltaThresholdDeg
+                        ? '${_entryReasonText()} Stable window ${min(_entryStableProgressMs, _thresholdSettings.holdStableRequiredMs)} / ${_thresholdSettings.holdStableRequiredMs} ms'
+                        : _entryReasonText(),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Colors.black87,
+                      fontWeight: FontWeight.w600,
+                      height: 1.35,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                SizedBox(
+                  height: 92,
+                  child: Column(
                     children: [
-                      Text(
-                        'Target: ${_holdTargetCenterDeg?.toStringAsFixed(1) ?? '--'}°',
-                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      Expanded(
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: _buildLiveMonitorSummaryTile(
+                                label: 'Target',
+                                value:
+                                    '${_holdTargetCenterDeg?.toStringAsFixed(1) ?? '--'}°',
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: _buildLiveMonitorSummaryTile(
+                                label: 'Upper',
+                                value:
+                                    '${_holdUpperBoundDeg?.toStringAsFixed(1) ?? '--'}°',
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                      Text(
-                        'Upper: ${_holdUpperBoundDeg?.toStringAsFixed(1) ?? '--'}°',
-                        style: const TextStyle(fontWeight: FontWeight.w600),
-                      ),
-                      Text(
-                        'Lower: ${_holdLowerBoundDeg?.toStringAsFixed(1) ?? '--'}°',
-                        style: const TextStyle(fontWeight: FontWeight.w600),
-                      ),
-                      Text(
-                        'Band: ±${_holdBandHalfWidthDeg.toStringAsFixed(1)}°',
-                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      const SizedBox(height: 10),
+                      Expanded(
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: _buildLiveMonitorSummaryTile(
+                                label: 'Lower',
+                                value:
+                                    '${_holdLowerBoundDeg?.toStringAsFixed(1) ?? '--'}°',
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: _buildLiveMonitorSummaryTile(
+                                label: 'Band',
+                                value:
+                                    '±${_holdBandHalfWidthDeg.toStringAsFixed(1)}°',
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ],
                   ),
