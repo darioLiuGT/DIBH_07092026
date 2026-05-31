@@ -4551,9 +4551,17 @@ class HoldToneController {
   int? _cachedAlertPitchKey;
   String? _cachedWarningPath;
   int? _cachedWarningPitchKey;
+  bool _warningLoopActive = false;
+  double? _activeHoldPitchHz;
+  bool _resumeHoldToneAfterWarning = false;
 
   Future<void> start({required double pitchHz}) async {
     final String tonePath = await _ensureToneFile(pitchHz: pitchHz);
+    _activeHoldPitchHz = pitchHz;
+    if (_warningLoopActive) {
+      _resumeHoldToneAfterWarning = true;
+      return;
+    }
 
     try {
       await _alertPlayer.stop();
@@ -4568,6 +4576,8 @@ class HoldToneController {
   }
 
   Future<void> stop() async {
+    _activeHoldPitchHz = null;
+    _resumeHoldToneAfterWarning = false;
     try {
       await _holdPlayer.stop();
     } catch (error) {
@@ -4593,6 +4603,7 @@ class HoldToneController {
     final String warningPath = await _ensureWarningFile(pitchHz: pitchHz);
 
     try {
+      _warningLoopActive = false;
       await _warningPlayer.stop();
       await _warningPlayer.setReleaseMode(ReleaseMode.stop);
       await _warningPlayer.setVolume(1.0);
@@ -4606,10 +4617,60 @@ class HoldToneController {
     }
   }
 
+  Future<void> startStabilityWarningLoop({required double pitchHz}) async {
+    final String warningPath = await _ensureWarningFile(pitchHz: pitchHz);
+    final int pitchKey = (pitchHz.clamp(1.0, 20.0).toDouble() * 10).round();
+    if (_warningLoopActive && _cachedWarningPitchKey == pitchKey) {
+      return;
+    }
+
+    try {
+      _resumeHoldToneAfterWarning = _activeHoldPitchHz != null;
+      if (_resumeHoldToneAfterWarning) {
+        await _holdPlayer.stop();
+      }
+      await _warningPlayer.stop();
+      await _warningPlayer.setReleaseMode(ReleaseMode.loop);
+      await _warningPlayer.setVolume(1.0);
+      await _warningPlayer.setSourceDeviceFile(
+        warningPath,
+        mimeType: 'audio/wav',
+      );
+      await _warningPlayer.resume();
+      _warningLoopActive = true;
+    } catch (error) {
+      debugPrint('Stability warning loop start failed: $error');
+    }
+  }
+
+  Future<void> stopStabilityWarningLoop() async {
+    if (!_warningLoopActive) return;
+    try {
+      await _warningPlayer.stop();
+      final double? resumePitchHz = _resumeHoldToneAfterWarning
+          ? _activeHoldPitchHz
+          : null;
+      _resumeHoldToneAfterWarning = false;
+      if (resumePitchHz != null) {
+        final String tonePath = await _ensureToneFile(pitchHz: resumePitchHz);
+        await _holdPlayer.stop();
+        await _holdPlayer.setReleaseMode(ReleaseMode.loop);
+        await _holdPlayer.setVolume(0.85);
+        await _holdPlayer.setSourceDeviceFile(tonePath, mimeType: 'audio/wav');
+        await _holdPlayer.resume();
+      }
+    } catch (error) {
+      debugPrint('Stability warning loop stop failed: $error');
+    } finally {
+      _warningLoopActive = false;
+    }
+  }
+
   Future<void> dispose() async {
     await stop();
     try {
       await _alertPlayer.stop();
+      _warningLoopActive = false;
       await _warningPlayer.stop();
       await _holdPlayer.dispose();
       await _alertPlayer.dispose();
@@ -4737,25 +4798,25 @@ class HoldToneController {
 
   Uint8List _buildWarningWaveFile({required double pitchHz}) {
     final double safePitch = pitchHz.clamp(1.0, 20.0).toDouble();
-    final double baseHz = 920.0 + safePitch * 42.0;
+    final double baseHz = 780.0 + safePitch * 30.0;
     final List<int> samples = <int>[];
 
-    _appendTone(samples, frequencyHz: baseHz, durationMs: 95, amplitude: 0.92);
-    _appendSilence(samples, durationMs: 45);
+    _appendTone(samples, frequencyHz: baseHz, durationMs: 120, amplitude: 1.0);
+    _appendSilence(samples, durationMs: 70);
     _appendTone(
       samples,
-      frequencyHz: baseHz * 1.12,
-      durationMs: 95,
-      amplitude: 0.88,
+      frequencyHz: baseHz * 1.18,
+      durationMs: 125,
+      amplitude: 0.96,
     );
-    _appendSilence(samples, durationMs: 45);
+    _appendSilence(samples, durationMs: 90);
     _appendTone(
       samples,
-      frequencyHz: baseHz * 1.24,
-      durationMs: 120,
-      amplitude: 0.85,
+      frequencyHz: baseHz * 1.34,
+      durationMs: 140,
+      amplitude: 0.92,
     );
-    _appendSilence(samples, durationMs: 65);
+    _appendSilence(samples, durationMs: 180);
 
     return _encodeWave(samples);
   }
@@ -7335,6 +7396,7 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
   }
 
   void _resetLiveSignalState() {
+    unawaited(_warningTone.stopStabilityWarningLoop());
     _testStartAt = null;
     _restCaptureStartedAt = null;
     _restSamplesDeg.clear();
@@ -7413,9 +7475,6 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
         ? 'Repeated small breathing-like movement detected. Try to keep your hold still.'
         : 'Small breathing-like movement detected. Try to keep your hold still.';
     await playMicroBreathingWarningFeedback();
-    await _warningTone.playStabilityWarningAlert(
-      pitchHz: _currentWarningPitchHz(),
-    );
     _refreshLiveMonitorMetrics(force: true);
   }
 
@@ -7427,6 +7486,7 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
     if (!_trialActive ||
         _holdTargetCenterDeg == null ||
         _trialStartedAt == null) {
+      await _warningTone.stopStabilityWarningLoop();
       return false;
     }
     final int sampleTimeMs = now.difference(_trialStartedAt!).inMilliseconds;
@@ -7441,6 +7501,13 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
       peakToPeakThreshold: _microBreathingPeakToPeakThresholdDeg,
       warningMarkerSeconds: sampleTimeMs / 1000.0,
     );
+    if (update.detection?.detected == true) {
+      await _warningTone.startStabilityWarningLoop(
+        pitchHz: _currentWarningPitchHz(),
+      );
+    } else {
+      await _warningTone.stopStabilityWarningLoop();
+    }
     if (update.triggeredWarning) {
       await _triggerBaselineMicroBreathingWarning();
       return true;
@@ -7623,6 +7690,7 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
   }) async {
     await _stopSensors();
     await _haptics.stop();
+    await _warningTone.stopStabilityWarningLoop();
     _isTesting = false;
     _trialActive = false;
     _holdCandidateStartedAt = null;
@@ -8162,6 +8230,7 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
       }
 
       _baselineMicroBreathing.clearTransientWindow();
+      await _warningTone.stopStabilityWarningLoop();
       _updatePhaseLabel(withinRange: false, unstableMovement: false);
       _holdExitStartedAt ??= now;
       _statusMessage = 'Out of range';
@@ -13322,16 +13391,11 @@ class _RecorderPageState extends State<RecorderPage> {
     await _showRecorderRedoPrompt();
   }
 
-  Future<void> _triggerRecorderMicroBreathingWarning({
-    required DateTime now,
-  }) async {
+  Future<void> _triggerRecorderMicroBreathingWarning() async {
     _statusMessage =
         'Small breathing-like movement detected. Try to keep your hold still.';
     _appendCsvEvent('micro_breathing_warning');
     await playMicroBreathingWarningFeedback();
-    await _holdTone.playStabilityWarningAlert(
-      pitchHz: widget.setupResult.hapticPitchHz,
-    );
     if (_recorderMicroBreathing.warningCountCurrentSet >=
         microBreathingWarningLimit) {
       await _pauseRecorderForRedoRequired();
@@ -13349,6 +13413,7 @@ class _RecorderPageState extends State<RecorderPage> {
   }) async {
     if (_recordingStartedAt == null ||
         widget.alignmentProfile.sessionTargetHoldCenter == null) {
+      await _holdTone.stopStabilityWarningLoop();
       return;
     }
     final int sampleTimeMs = now
@@ -13365,14 +13430,22 @@ class _RecorderPageState extends State<RecorderPage> {
       peakToPeakThreshold: _recorderMicroBreathingPeakToPeakThresholdDeg,
       warningMarkerSeconds: sampleTimeMs / 1000.0,
     );
+    if (update.detection?.detected == true) {
+      await _holdTone.startStabilityWarningLoop(
+        pitchHz: widget.setupResult.hapticPitchHz,
+      );
+    } else {
+      await _holdTone.stopStabilityWarningLoop();
+    }
     if (update.triggeredWarning) {
-      await _triggerRecorderMicroBreathingWarning(now: now);
+      await _triggerRecorderMicroBreathingWarning();
     }
   }
 
   Future<void> _redoRecorderSet() async {
     if (!_isRecording) return;
     await _haptics.stop(cancelActivePulse: true);
+    await _holdTone.stopStabilityWarningLoop();
     await _holdTone.stop();
     _tracker.reset();
     _phase = BreathPhase.idle;
@@ -13429,6 +13502,7 @@ class _RecorderPageState extends State<RecorderPage> {
       await _holdTone.start(pitchHz: widget.setupResult.hapticPitchHz);
     } else {
       await _haptics.stop();
+      await _holdTone.stopStabilityWarningLoop();
       await _holdTone.stop();
     }
   }
@@ -13441,6 +13515,7 @@ class _RecorderPageState extends State<RecorderPage> {
     _holdCandidateGlitches = 0;
     _awaitingHoldReentry = true;
     _recorderMicroBreathing.clearTransientWindow();
+    await _holdTone.stopStabilityWarningLoop();
     await _holdTone.playDropoutAlert(pitchHz: widget.setupResult.hapticPitchHz);
 
     if (_missionCompleted) {
@@ -13520,6 +13595,7 @@ class _RecorderPageState extends State<RecorderPage> {
       }
 
       _recorderMicroBreathing.clearTransientWindow();
+      await _holdTone.stopStabilityWarningLoop();
       _holdLossStartedAt ??= now;
       if (now.difference(_holdLossStartedAt!).inMilliseconds <
           _sensitivitySettings.dropoutGraceMs) {
@@ -13625,6 +13701,7 @@ class _RecorderPageState extends State<RecorderPage> {
   Future<void> _finishRecording({required String finalStatusMessage}) async {
     await _stopSensors();
     await _haptics.stop(cancelActivePulse: true);
+    await _holdTone.stopStabilityWarningLoop();
     await _holdTone.stop();
     await _missionTts.stop();
 
@@ -13653,6 +13730,7 @@ class _RecorderPageState extends State<RecorderPage> {
   Future<void> _resetRecorder() async {
     await _stopSensors();
     await _haptics.stop(cancelActivePulse: true);
+    await _holdTone.stopStabilityWarningLoop();
     await _holdTone.stop();
     await _missionTts.stop();
     if (!mounted) return;
