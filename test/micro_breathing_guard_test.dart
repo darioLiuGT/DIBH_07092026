@@ -1,6 +1,6 @@
 import 'dart:math';
 
-import 'package:dibh_demo/main.dart';
+import 'package:dibh_demo/dibh_demo.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 List<HoldPhaseSignalSample> _flatHoldSamples({
