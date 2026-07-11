@@ -1947,7 +1947,7 @@ class SettingsScreen extends StatelessWidget {
                     const SizedBox(height: 10),
                     OutlinedButton(
                       onPressed: onReassessBaseline,
-                      child: const Text('Reassess Baseline'),
+                      child: const Text('Open Page 2 / Reassess Baseline'),
                     ),
                     const SizedBox(height: 10),
                     OutlinedButton(

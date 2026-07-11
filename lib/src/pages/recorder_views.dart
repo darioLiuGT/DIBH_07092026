@@ -1,6 +1,7 @@
 import 'package:dibh_demo/src/app_dependencies.dart';
 import 'package:dibh_demo/src/app_shell.dart';
 import 'package:dibh_demo/src/core/dibh_core.dart';
+import 'package:dibh_demo/src/pages/predetermined_setup_page.dart';
 import 'package:dibh_demo/src/pages/recorder_sensitivity_sheet.dart';
 import 'package:dibh_demo/src/ui/shared_scaffold.dart';
 
@@ -1156,6 +1157,48 @@ class _RecorderPageState extends State<RecorderPage> {
     await _finishRecording(finalStatusMessage: 'Recording stopped. CSV saved.');
   }
 
+  Future<void> _goBackToPage2Baseline() async {
+    bool shouldLeave = true;
+    if (_isRecording) {
+      shouldLeave =
+          await showDialog<bool>(
+            context: context,
+            builder: (BuildContext dialogContext) {
+              return AlertDialog(
+                title: const Text('Return to Page 2?'),
+                content: const Text(
+                  'Returning to Page 2 will stop and discard the current unsaved recording so you can review or reset the baseline threshold setup.',
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.of(dialogContext).pop(false),
+                    child: const Text('Cancel'),
+                  ),
+                  FilledButton(
+                    onPressed: () => Navigator.of(dialogContext).pop(true),
+                    child: const Text('Return to Page 2'),
+                  ),
+                ],
+              );
+            },
+          ) ??
+          false;
+    }
+
+    if (!shouldLeave || !mounted) return;
+
+    await _resetRecorder();
+    if (!mounted) return;
+
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute<void>(
+        builder: (BuildContext context) =>
+            PredeterminedSetupPage(userInfo: widget.userInfo),
+      ),
+      (Route<dynamic> route) => route.isFirst,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final (String phaseLabel, Color phaseColor) = _phaseDisplay();
@@ -1330,6 +1373,14 @@ class _RecorderPageState extends State<RecorderPage> {
                             ),
                           ),
                         ],
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    OutlinedButton.icon(
+                      onPressed: _goBackToPage2Baseline,
+                      icon: const Icon(Icons.restart_alt),
+                      label: const Text(
+                        'Open Page 2 / Review Or Reset Setup',
                       ),
                     ),
                     if (_lastCsvPath != null) ...[

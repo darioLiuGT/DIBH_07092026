@@ -487,6 +487,45 @@ class _CalibrationTimingPageState extends State<CalibrationTimingPage> {
     );
   }
 
+  Future<void> _returnToPage2Baseline() async {
+    final bool hasWorkToDiscard =
+        _isCalibrating ||
+        _trialResults.isNotEmpty ||
+        _calibrationResult != null ||
+        _isBenchmarkConfirmed;
+    bool shouldLeave = true;
+    if (hasWorkToDiscard) {
+      shouldLeave =
+          await showDialog<bool>(
+            context: context,
+            builder: (BuildContext dialogContext) {
+              return AlertDialog(
+                title: const Text('Return to Page 2?'),
+                content: const Text(
+                  'Going back to Page 2 will let you review or reset the baseline threshold setup. Any unfinished Page 3 calibration progress on this screen will be discarded.',
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.of(dialogContext).pop(false),
+                    child: const Text('Cancel'),
+                  ),
+                  FilledButton(
+                    onPressed: () => Navigator.of(dialogContext).pop(true),
+                    child: const Text('Return to Page 2'),
+                  ),
+                ],
+              );
+            },
+          ) ??
+          false;
+    }
+    if (!shouldLeave || !mounted) return;
+    await _stopSensors();
+    await _calibrationTts.stop();
+    if (!mounted) return;
+    Navigator.of(context).pop();
+  }
+
   Future<void> _completeInitialSetup() async {
     if (_calibrationResult == null ||
         !_isBenchmarkConfirmed ||
@@ -538,7 +577,7 @@ class _CalibrationTimingPageState extends State<CalibrationTimingPage> {
         SectionPanel(
           title: 'Page 2 Baseline Summary',
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
                 'Baseline maximum hold: ${formatSeconds(widget.setupResult.averageMaximumHoldSeconds)}',
@@ -551,6 +590,12 @@ class _CalibrationTimingPageState extends State<CalibrationTimingPage> {
               const SizedBox(height: 6),
               Text(
                 'Reusable haptics: amplitude ${widget.setupResult.hapticAmplitude}, pitch ${widget.setupResult.hapticPitchHz.toStringAsFixed(1)} Hz',
+              ),
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                onPressed: _returnToPage2Baseline,
+                icon: const Icon(Icons.arrow_back),
+                label: const Text('Return to Page 2 / Reset Baseline Setup'),
               ),
             ],
           ),

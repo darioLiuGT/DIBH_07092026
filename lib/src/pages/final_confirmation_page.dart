@@ -1,5 +1,6 @@
 import 'package:dibh_demo/src/app_dependencies.dart';
 import 'package:dibh_demo/src/core/dibh_core.dart';
+import 'package:dibh_demo/src/pages/predetermined_setup_page.dart';
 import 'package:dibh_demo/src/pages/recorder_sensitivity_sheet.dart';
 import 'package:dibh_demo/src/pages/recorder_views.dart';
 import 'package:dibh_demo/src/ui/shared_scaffold.dart';
@@ -233,6 +234,41 @@ class _FinalConfirmationPageState extends State<FinalConfirmationPage> {
     );
   }
 
+  Future<void> _goBackToPage2Baseline() async {
+    final bool shouldLeave =
+        await showDialog<bool>(
+          context: context,
+          builder: (BuildContext dialogContext) {
+            return AlertDialog(
+              title: const Text('Return to Page 2?'),
+              content: const Text(
+                'This will reopen the baseline maximum-hold page so you can review or reset the threshold setup. You can come forward again after confirming Page 2.',
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(dialogContext).pop(false),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.of(dialogContext).pop(true),
+                  child: const Text('Open Page 2'),
+                ),
+              ],
+            );
+          },
+        ) ??
+        false;
+    if (!shouldLeave || !mounted) return;
+
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute<void>(
+        builder: (BuildContext context) =>
+            PredeterminedSetupPage(userInfo: widget.userInfo),
+      ),
+      (Route<dynamic> route) => route.isFirst,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return GuidedPageScaffold(
@@ -351,6 +387,12 @@ class _FinalConfirmationPageState extends State<FinalConfirmationPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              OutlinedButton.icon(
+                onPressed: _goBackToPage2Baseline,
+                icon: const Icon(Icons.restart_alt),
+                label: const Text('Open Page 2 / Review Or Reset Setup'),
+              ),
+              const SizedBox(height: 12),
               ..._setupResult.trials.asMap().entries.map(
                 (MapEntry<int, MaximumHoldTrialResult> entry) => Padding(
                   padding: const EdgeInsets.only(bottom: 6),

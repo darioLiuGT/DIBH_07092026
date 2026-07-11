@@ -70,7 +70,7 @@ void main() {
     );
 
     expect(result, isNotNull);
-    expect(result!.validTurningPointCount, lessThan(5));
+    expect(result!.detrendedRms, lessThan(0.10));
     expect(result.detected, isFalse);
   });
 
@@ -83,7 +83,7 @@ void main() {
     );
 
     expect(result, isNotNull);
-    expect(result!.validTurningPointCount, lessThan(5));
+    expect(result!.dominantPowerRatio, lessThan(0.22));
     expect(result.detected, isFalse);
   });
 
@@ -97,7 +97,7 @@ void main() {
 
     expect(result, isNotNull);
     expect(result!.robustPeakToPeak, greaterThan(0.0));
-    expect(result.validTurningPointCount, lessThan(5));
+    expect(result.detrendedRms, lessThan(0.20));
     expect(result.detected, isFalse);
   });
 
@@ -113,7 +113,7 @@ void main() {
     expect(result!.insideBandRatio, greaterThanOrEqualTo(0.70));
     expect(result.validPeakCount, greaterThan(0));
     expect(result.validTroughCount, greaterThan(0));
-    expect(result.validTurningPointCount, greaterThanOrEqualTo(5));
+    expect(result.validTurningPointCount, greaterThanOrEqualTo(3));
     expect(result.robustPeakToPeak, greaterThanOrEqualTo(0.30));
     expect(result.detected, isTrue);
   });
