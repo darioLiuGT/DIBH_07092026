@@ -506,12 +506,92 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
 
   Future<void> _triggerBaselineMicroBreathingWarning() async {
     final int warningCount = _baselineMicroBreathing.warningCountCurrentSet;
+    if (warningCount >= microBreathingWarningLimit){
+      await _pauseBaselineForRedoRequired();
+      return;
+    }
+
     _baselineAttemptPhase = BaselineAttemptPhase.microBreathingWarning;
-    _statusMessage = warningCount >= microBreathingWarningLimit
-        ? 'Repeated small breathing-like movement detected. Try to keep your hold still.'
-        : 'Small breathing-like movement detected. Try to keep your hold still.';
+    _statusMessage = 
+      'Repeated small breathing-like movement detected. Please keep holding still.'; 
+
     await playMicroBreathingWarningFeedback();
+    _refreshLiveMonitorMetrics(force: true); 
+  }
+
+  Future<void> _pauseBaselineForRedoRequired() async {
+    if (_baselineMicroBreathing.redoRequired) return;
+
+    final int redoTrialNumber = _nextTrialNumber;
+
+    _baselineMicroBreathing.redoRequired = true;
+    _baselineMicroBreathing.redoReason = "micro_breathing_like_motion";
+
+    await _stopCurrentAttempt(
+      keepForReview: false,
+      statusMessage:
+          'Baseline attempt paused due to repeated small breathing-like movement. Please redo the attempt.',
+      
+    );
+
+    await _playCriticalBaselineWarningHaptics();
+
+    _baselineAttemptPhase = BaselineAttemptPhase.redoRequired;
+    _currentAttemptStartedAt = null;
+    _pendingTrialNumber = null;
+    _pendingMeasuredDurationSeconds = null;
+    _trialReviewController.clear();
+
+    _statusMessage =
+        'Repeated small breathing-like movement detected. Please redo the attempt.';
+
+    if (!mounted) return;
+    setState(() {});
+    
+
+    await showDialog<void>(
+      context: context,
+      builder: (BuildContext dialogContext) {
+        return AlertDialog(
+          title: const Text('Redo Required'),
+          content: const Text(
+            'We detected repeated small breathing-like movements during the hold. This can make the result inaccurate and may make the hold less comfortable. Please rest briefly and redo the same trial.',
+          ),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('OK'),
+            ),
+          ],
+        );
+      },
+    );
+    if (!mounted) return;
+
+    await _warningTone.stopStabilityWarningLoop();
+    await _haptics.stop();
+    _baselineMicroBreathing.resetForNewSet();
+    _baselineAttemptPhase = BaselineAttemptPhase.idle;
+    _statusMessage =
+        'Trial $redoTrialNumber stopped after repeated stability warnings. Rest briefly and start Trial $redoTrialNumber again when you are ready.';
     _refreshLiveMonitorMetrics(force: true);
+    setState(() {});
+  }
+
+  Future<void> _playCriticalBaselineWarningHaptics() async {
+    await _warningTone.stopStabilityWarningLoop();
+
+    for (int i = 0; i < 3; i += 1){
+      await _haptics.preview(
+        amplitude: 255,
+        pitchHz: 0,
+        
+      );
+
+      if(i < 2){
+        await Future<void>.delayed(const Duration(milliseconds: 140));
+      }
+    }
   }
 
   Future<bool> _evaluateBaselineMicroBreathing({
@@ -2048,6 +2128,8 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
     final int completedAttempts = _trials.length;
     final String trialStatusLabel;
     final String trialStatusSubtitle;
+    Color? overlayColor;
+    double overlayOpacity = 0.0;
 
     if (_isMaximumThresholdComplete) {
       trialStatusLabel = 'COMPLETED';
@@ -2069,6 +2151,14 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
       trialStatusSubtitle = 'Trial $_nextTrialNumber / $_requiredTrials';
     }
 
+    if (_baselineAttemptPhase == BaselineAttemptPhase.microBreathingWarning) {
+      overlayColor = const Color(0xFFF59E0B);
+      overlayOpacity = 0.20;
+    } else if (_baselineAttemptPhase == BaselineAttemptPhase.redoRequired) {
+      overlayColor = const Color(0xFFDC2626);
+      overlayOpacity = 0.28;
+    }
+
     return PopScope<void>(
       canPop: false,
       onPopInvokedWithResult: (bool didPop, void _) async {
@@ -2085,6 +2175,8 @@ class _PredeterminedSetupPageState extends State<PredeterminedSetupPage> {
         subtitle:
             'Run the one-time 3-trial maximum-hold assessment first. The average duration becomes the reusable baseline maximum hold time for future training sessions.',
         userInfo: widget.userInfo,
+        overlayColor: overlayColor,
+        overlayOpacity: overlayOpacity,
         children: [
           SectionPanel(
             title: 'Instruction Card',
