@@ -1,6 +1,7 @@
 import 'package:dibh_demo/src/app_dependencies.dart';
-import 'package:dibh_demo/src/app_shell.dart';
 import 'package:dibh_demo/src/core/dibh_core.dart';
+import 'package:dibh_demo/src/pages/demographic_questionnaire_page.dart';
+import 'package:dibh_demo/src/ui/app_palette.dart';
 import 'package:dibh_demo/src/ui/shared_scaffold.dart';
 
 class UserRegistrationPage extends StatefulWidget {
@@ -54,7 +55,7 @@ class _UserRegistrationPageState extends State<UserRegistrationPage> {
 
     Navigator.of(context).pushReplacement(
       MaterialPageRoute<void>(
-        builder: (BuildContext context) => MainAppShell(
+        builder: (BuildContext context) => DemographicQuestionnairePage(
           userInfo: userInfo,
           registeredAt: persistedSession?.registeredAt ?? DateTime.now(),
         ),
@@ -67,13 +68,14 @@ class _UserRegistrationPageState extends State<UserRegistrationPage> {
     return GuidedPageScaffold(
       appBarTitle: 'Page 1: Registration',
       stepLabel: 'Step 1 of 6',
-      title: 'Register This Session',
+      title: 'Create the Participant Profile',
       subtitle:
-          'Collect the participant details first so every setup step and recorded CSV file stays tied to the correct user.',
+          'Register the participant first, then continue into the onboarding survey so every setup step and recorded session stays tied to the correct profile.',
       children: [
         SectionPanel(
           title: 'Participant Information',
-          subtitle: 'Enter the participant details before moving into setup.',
+          subtitle:
+              'Enter the participant details before the demographic survey and training setup begin.',
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -97,19 +99,22 @@ class _UserRegistrationPageState extends State<UserRegistrationPage> {
               Container(
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFF8FAFC),
+                  color: DibhPalette.surfaceSoft,
                   borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: const Color(0xFFD9E3F0)),
+                  border: Border.all(color: DibhPalette.border),
                 ),
                 child: const Text(
-                  'This information will be associated with the setup flow and included in the recorder CSV.',
-                  style: TextStyle(fontSize: 14, color: Colors.black54),
+                  'This information will be associated with the onboarding survey, setup flow, and recorder CSV.',
+                  style: TextStyle(
+                    fontSize: 14,
+                    color: DibhPalette.textSecondary,
+                  ),
                 ),
               ),
               const SizedBox(height: 18),
               FilledButton(
                 onPressed: _continue,
-                child: const Text('Continue to Page 2'),
+                child: const Text('Continue to Questionnaire'),
               ),
             ],
           ),

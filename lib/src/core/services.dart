@@ -207,6 +207,7 @@ class ParticipantService {
           preferredHapticPitchHz: 6.0,
           preferredFusionAxis: 'X',
           preferredInvertFusionSign: false,
+          demographicSurvey: null,
         );
     await saveParticipantProfile(profile);
     return profile;

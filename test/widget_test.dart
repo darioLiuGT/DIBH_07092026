@@ -40,10 +40,10 @@ void main() {
     await tester.pumpWidget(const MaterialApp(home: UserRegistrationPage()));
     await tester.pump();
 
-    expect(find.text('Register This Session'), findsOneWidget);
+    expect(find.text('Create the Participant Profile'), findsOneWidget);
     expect(find.text('Participant Information'), findsOneWidget);
     expect(find.text('User name'), findsOneWidget);
     expect(find.text('Registration / participant ID'), findsOneWidget);
-    expect(find.text('Continue to Page 2'), findsOneWidget);
+    expect(find.text('Continue to Questionnaire'), findsOneWidget);
   });
 }

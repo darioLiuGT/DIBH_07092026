@@ -1,9 +1,11 @@
 import 'package:dibh_demo/src/app_dependencies.dart';
 import 'package:dibh_demo/src/core/dibh_core.dart';
 import 'package:dibh_demo/src/pages/calibration_timing_page.dart';
+import 'package:dibh_demo/src/pages/demographic_questionnaire_page.dart';
 import 'package:dibh_demo/src/pages/predetermined_setup_page.dart';
 import 'package:dibh_demo/src/pages/session_alignment_page.dart';
 import 'package:dibh_demo/src/pages/user_registration_page.dart';
+import 'package:dibh_demo/src/ui/app_palette.dart';
 import 'package:dibh_demo/src/ui/shared_scaffold.dart';
 
 class DibhApp extends StatelessWidget {
@@ -11,37 +13,60 @@ class DibhApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ColorScheme colorScheme = ColorScheme.fromSeed(
-      seedColor: const Color(0xFF0F766E),
-      brightness: Brightness.light,
-    );
+    final ColorScheme colorScheme =
+        ColorScheme.fromSeed(
+          seedColor: DibhPalette.primary,
+          brightness: Brightness.light,
+        ).copyWith(
+          primary: DibhPalette.primary,
+          onPrimary: Colors.white,
+          secondary: DibhPalette.primaryMuted,
+          surface: DibhPalette.surface,
+          onSurface: DibhPalette.textPrimary,
+          outline: DibhPalette.border,
+        );
 
     return MaterialApp(
       debugShowCheckedModeBanner: false,
-      title: 'DIBH Recorder',
+      title: 'DIBH Practice',
       theme: ThemeData(
         colorScheme: colorScheme,
-        scaffoldBackgroundColor: const Color(0xFFF6F8FC),
+        scaffoldBackgroundColor: DibhPalette.background,
         useMaterial3: true,
         appBarTheme: const AppBarTheme(
           centerTitle: false,
           surfaceTintColor: Colors.transparent,
           elevation: 0,
+          backgroundColor: DibhPalette.background,
+          foregroundColor: DibhPalette.textPrimary,
+        ),
+        chipTheme: ChipThemeData(
+          backgroundColor: DibhPalette.surfaceSoft,
+          selectedColor: DibhPalette.primaryMuted,
+          side: const BorderSide(color: DibhPalette.border),
+          labelStyle: const TextStyle(
+            color: DibhPalette.textPrimary,
+            fontWeight: FontWeight.w600,
+          ),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(999),
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         ),
         inputDecorationTheme: InputDecorationTheme(
           filled: true,
-          fillColor: Colors.white,
+          fillColor: DibhPalette.surface,
           contentPadding: const EdgeInsets.symmetric(
             horizontal: 18,
             vertical: 18,
           ),
           border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(18),
-            borderSide: const BorderSide(color: Color(0xFFD9E3F0)),
+            borderSide: const BorderSide(color: DibhPalette.border),
           ),
           enabledBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(18),
-            borderSide: const BorderSide(color: Color(0xFFD9E3F0)),
+            borderSide: const BorderSide(color: DibhPalette.border),
           ),
           focusedBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(18),
@@ -50,6 +75,8 @@ class DibhApp extends StatelessWidget {
         ),
         filledButtonTheme: FilledButtonThemeData(
           style: FilledButton.styleFrom(
+            backgroundColor: DibhPalette.primary,
+            foregroundColor: Colors.white,
             minimumSize: const Size.fromHeight(56),
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(18),
@@ -62,6 +89,8 @@ class DibhApp extends StatelessWidget {
         ),
         elevatedButtonTheme: ElevatedButtonThemeData(
           style: ElevatedButton.styleFrom(
+            backgroundColor: DibhPalette.primary,
+            foregroundColor: Colors.white,
             minimumSize: const Size.fromHeight(56),
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(18),
@@ -74,16 +103,75 @@ class DibhApp extends StatelessWidget {
         ),
         outlinedButtonTheme: OutlinedButtonThemeData(
           style: OutlinedButton.styleFrom(
+            foregroundColor: DibhPalette.primaryDeep,
             minimumSize: const Size.fromHeight(54),
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(18),
             ),
-            side: const BorderSide(color: Color(0xFFD0DBEA)),
+            side: const BorderSide(color: DibhPalette.border),
             textStyle: const TextStyle(
               fontSize: 15,
               fontWeight: FontWeight.w600,
             ),
           ),
+        ),
+        navigationBarTheme: NavigationBarThemeData(
+          backgroundColor: DibhPalette.surface,
+          indicatorColor: Colors.transparent,
+          labelTextStyle: WidgetStateProperty.resolveWith<TextStyle?>((
+            Set<WidgetState> states,
+          ) {
+            return TextStyle(
+              fontWeight: states.contains(WidgetState.selected)
+                  ? FontWeight.w700
+                  : FontWeight.w600,
+              color: states.contains(WidgetState.selected)
+                  ? DibhPalette.primary
+                  : DibhPalette.textSecondary.withValues(alpha: 0.58),
+            );
+          }),
+          iconTheme: WidgetStateProperty.resolveWith<IconThemeData?>((
+            Set<WidgetState> states,
+          ) {
+            return IconThemeData(
+              color: states.contains(WidgetState.selected)
+                  ? DibhPalette.primary
+                  : DibhPalette.textSecondary.withValues(alpha: 0.58),
+            );
+          }),
+        ),
+        segmentedButtonTheme: SegmentedButtonThemeData(
+          style: ButtonStyle(
+            backgroundColor: WidgetStateProperty.resolveWith<Color?>((
+              Set<WidgetState> states,
+            ) {
+              if (states.contains(WidgetState.selected)) {
+                return DibhPalette.primary;
+              }
+              return DibhPalette.surfaceSoft;
+            }),
+            foregroundColor: WidgetStateProperty.resolveWith<Color?>((
+              Set<WidgetState> states,
+            ) {
+              if (states.contains(WidgetState.selected)) {
+                return Colors.white;
+              }
+              return DibhPalette.textSecondary;
+            }),
+            side: WidgetStateProperty.all(
+              const BorderSide(color: DibhPalette.border),
+            ),
+            shape: WidgetStateProperty.all(
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+            ),
+          ),
+        ),
+        sliderTheme: SliderThemeData(
+          activeTrackColor: DibhPalette.primary,
+          inactiveTrackColor: DibhPalette.surfaceStrong,
+          thumbColor: DibhPalette.primary,
+          overlayColor: DibhPalette.primary.withValues(alpha: 0.12),
+          valueIndicatorColor: DibhPalette.primaryDeep,
         ),
       ),
       home: const AppBootstrapGate(),
@@ -100,6 +188,7 @@ class AppBootstrapGate extends StatefulWidget {
 
 class _AppBootstrapGateState extends State<AppBootstrapGate> {
   PersistedUserSession? _persistedUser;
+  ParticipantProfile? _participantProfile;
   bool _loading = true;
 
   @override
@@ -111,14 +200,16 @@ class _AppBootstrapGateState extends State<AppBootstrapGate> {
   Future<void> _loadAppEntryState() async {
     final PersistedUserSession? persistedUser =
         await CurrentUserStore.loadCurrentUser();
+    ParticipantProfile? participantProfile;
     if (persistedUser != null) {
-      await ParticipantService.loadParticipantProfile(
+      participantProfile = await ParticipantService.loadParticipantProfile(
         persistedUser.userInfo.participantId,
       );
     }
     if (!mounted) return;
     setState(() {
       _persistedUser = persistedUser;
+      _participantProfile = participantProfile;
       _loading = false;
     });
   }
@@ -130,6 +221,15 @@ class _AppBootstrapGateState extends State<AppBootstrapGate> {
     }
     if (_persistedUser == null) {
       return const UserRegistrationPage();
+    }
+    if (_participantProfile == null) {
+      return const UserRegistrationPage();
+    }
+    if (!_participantProfile!.hasCompletedDemographicSurvey) {
+      return DemographicQuestionnairePage(
+        userInfo: _persistedUser!.userInfo,
+        registeredAt: _persistedUser!.registeredAt,
+      );
     }
     return MainAppShell(
       userInfo: _persistedUser!.userInfo,
@@ -460,6 +560,31 @@ class _MainAppShellState extends State<MainAppShell> {
     setState(() => _selectedIndex = 2);
   }
 
+  Future<void> _openTrainTab() async {
+    if (!await _ensureBaselineCompleted()) {
+      return;
+    }
+    if (!mounted) return;
+    setState(() => _selectedIndex = 1);
+  }
+
+  void _openSettingsTab() {
+    setState(() => _selectedIndex = 3);
+  }
+
+  Future<void> _openDemographicSurvey() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (BuildContext context) => DemographicQuestionnairePage(
+          userInfo: widget.userInfo,
+          registeredAt: widget.registeredAt,
+          returnToPrevious: true,
+        ),
+      ),
+    );
+    await _reloadDashboardData();
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_loading) {
@@ -471,12 +596,16 @@ class _MainAppShellState extends State<MainAppShell> {
       TodayScreen(
         snapshot: snapshot,
         onStartNextSession: _startNextSession,
-        onViewTodayLog: _openTodayLog,
+        onOpenTrain: _openTrainTab,
+        onOpenProgress: _openTodayLog,
+        onOpenSettings: _openSettingsTab,
+        onOpenSurvey: _openDemographicSurvey,
       ),
       TrainScreen(snapshot: snapshot, onStartNextSession: _startNextSession),
       ProgressScreen(snapshot: snapshot),
       SettingsScreen(
         snapshot: snapshot,
+        onEditSurvey: _openDemographicSurvey,
         onRecalibrate: _recalibrate,
         onReassessBaseline: _reassessBaseline,
         onExportData: _exportData,
@@ -486,306 +615,353 @@ class _MainAppShellState extends State<MainAppShell> {
 
     return Scaffold(
       body: IndexedStack(index: _selectedIndex, children: screens),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _selectedIndex,
-        onDestinationSelected: (int index) {
-          if (index == 1 && !_baselineCompleted) {
-            unawaited(_ensureBaselineCompleted());
-            return;
-          }
-          setState(() => _selectedIndex = index);
-        },
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.today_outlined),
-            selectedIcon: Icon(Icons.today),
-            label: 'Today',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.fitness_center_outlined),
-            selectedIcon: Icon(Icons.fitness_center),
-            label: 'Train',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.insights_outlined),
-            selectedIcon: Icon(Icons.insights),
-            label: 'Progress',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.settings_outlined),
-            selectedIcon: Icon(Icons.settings),
-            label: 'Settings',
-          ),
-        ],
+      bottomNavigationBar: Container(
+        decoration: const BoxDecoration(
+          color: DibhPalette.surface,
+          border: Border(top: BorderSide(color: DibhPalette.border, width: 1)),
+        ),
+        child: NavigationBar(
+          backgroundColor: Colors.transparent,
+          elevation: 0,
+          height: 86,
+          selectedIndex: _selectedIndex,
+          onDestinationSelected: (int index) {
+            if (index == 1 && !_baselineCompleted) {
+              unawaited(_ensureBaselineCompleted());
+              return;
+            }
+            setState(() => _selectedIndex = index);
+          },
+          destinations: const [
+            NavigationDestination(
+              icon: Icon(Icons.calendar_month_outlined),
+              selectedIcon: Icon(Icons.calendar_month),
+              label: 'Today',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.fitness_center_outlined),
+              selectedIcon: Icon(Icons.fitness_center),
+              label: 'Train',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.show_chart_outlined),
+              selectedIcon: Icon(Icons.show_chart),
+              label: 'Progress',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.settings_outlined),
+              selectedIcon: Icon(Icons.settings),
+              label: 'Settings',
+            ),
+          ],
+        ),
       ),
     );
   }
 }
-
-enum TodaySessionVisualStatus { completed, pending, needsAlignment, incomplete }
 
 class TodayScreen extends StatelessWidget {
   const TodayScreen({
     super.key,
     required this.snapshot,
     required this.onStartNextSession,
-    required this.onViewTodayLog,
+    required this.onOpenTrain,
+    required this.onOpenProgress,
+    required this.onOpenSettings,
+    required this.onOpenSurvey,
   });
 
   final AppDashboardSnapshot snapshot;
   final VoidCallback onStartNextSession;
-  final VoidCallback onViewTodayLog;
-
-  (TodaySessionVisualStatus, String) _statusForSlot(int index) {
-    final TrainingSessionSummary? summary = snapshot.todaySessions
-        .where((item) => item.trainingIndex == index)
-        .cast<TrainingSessionSummary?>()
-        .firstWhere((item) => item != null, orElse: () => null);
-    if (summary != null) {
-      return summary.missionCompleted
-          ? (TodaySessionVisualStatus.completed, 'Completed')
-          : (TodaySessionVisualStatus.incomplete, 'Incomplete');
-    }
-    if (index == snapshot.nextSessionIndex && !snapshot.dailyCalibrationReady) {
-      return (TodaySessionVisualStatus.needsAlignment, 'Needs alignment');
-    }
-    return (TodaySessionVisualStatus.pending, 'Not started');
-  }
-
-  Color _statusColor(TodaySessionVisualStatus status) {
-    switch (status) {
-      case TodaySessionVisualStatus.completed:
-        return const Color(0xFF15803D);
-      case TodaySessionVisualStatus.pending:
-        return const Color(0xFF6B7280);
-      case TodaySessionVisualStatus.needsAlignment:
-        return const Color(0xFFB45309);
-      case TodaySessionVisualStatus.incomplete:
-        return const Color(0xFFB42318);
-    }
-  }
-
-  IconData _statusIcon(TodaySessionVisualStatus status) {
-    switch (status) {
-      case TodaySessionVisualStatus.completed:
-        return Icons.check_circle;
-      case TodaySessionVisualStatus.pending:
-        return Icons.radio_button_unchecked;
-      case TodaySessionVisualStatus.needsAlignment:
-        return Icons.warning_amber_rounded;
-      case TodaySessionVisualStatus.incomplete:
-        return Icons.cancel;
-    }
-  }
+  final VoidCallback onOpenTrain;
+  final VoidCallback onOpenProgress;
+  final VoidCallback onOpenSettings;
+  final VoidCallback onOpenSurvey;
 
   @override
   Widget build(BuildContext context) {
-    final SessionAlignmentProfile? lastAlignment = snapshot.lastAlignment;
     final bool baselineCompleted =
         snapshot.participantProfile?.hasBaselineSetup == true;
+    final double dailyProgress = snapshot.completedSessionsToday <= 0
+        ? 0
+        : (snapshot.completedSessionsToday / defaultDailyPracticeGoal).clamp(
+            0,
+            1,
+          );
+    final String instruction = baselineCompleted
+        ? 'Keep today\'s practice focused. You can reuse the saved profile and only run quick alignment before each session.'
+        : 'Complete the baseline setup first, then the app can reuse your saved profile and guide each session with quick alignment.';
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Today')),
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+      body: DibhScreenBackground(
+        child: SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(22, 20, 22, 32),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  DibhProfileHeader(userInfo: snapshot.userInfo),
+                  const SizedBox(height: 28),
+                  const Text(
+                    'Instruction: DIBH Practice Plan',
+                    style: TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w800,
+                      color: DibhPalette.textPrimary,
+                      fontFamily: 'serif',
+                      height: 1.1,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    instruction,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      color: DibhPalette.textPrimary,
+                      height: 1.35,
+                    ),
+                  ),
+                  const SizedBox(height: 22),
+                  Center(
+                    child: DibhPrimaryPillButton(
+                      label: baselineCompleted
+                          ? 'Begin Session'
+                          : 'Complete Baseline First',
+                      onPressed: onStartNextSession,
+                    ),
+                  ),
+                  const SizedBox(height: 42),
+                  const Text(
+                    '7-Day Progress',
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w500,
+                      color: DibhPalette.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Day ${snapshot.studyDay} of $defaultPracticePlanDays',
+                    style: const TextStyle(
+                      fontSize: 34,
+                      fontWeight: FontWeight.w800,
+                      color: DibhPalette.textPrimary,
+                      fontFamily: 'serif',
+                      height: 1.0,
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Expanded(
+                        child: Wrap(
+                          spacing: 12,
+                          runSpacing: 12,
+                          children: List<Widget>.generate(
+                            defaultPracticePlanDays,
+                            (int index) => _PracticeDayDot(
+                              day: index + 1,
+                              isCurrent: snapshot.studyDay == index + 1,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Text(
+                        'Daily Goal (${snapshot.completedSessionsToday}/$defaultDailyPracticeGoal)',
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w500,
+                          color: DibhPalette.textPrimary,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 18),
+                  _DailyGoalProgressBar(value: dailyProgress),
+                  const SizedBox(height: 26),
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 12,
+                    children: [
+                      _QuickAccessTile(
+                        icon: Icons.fitness_center_rounded,
+                        title: 'Train',
+                        subtitle: baselineCompleted
+                            ? 'Open training page'
+                            : 'Baseline first',
+                        onTap: onOpenTrain,
+                      ),
+                      _QuickAccessTile(
+                        icon: Icons.show_chart_rounded,
+                        title: 'Progress',
+                        subtitle: 'Today\'s log',
+                        onTap: onOpenProgress,
+                      ),
+                      _QuickAccessTile(
+                        icon: Icons.assignment_ind_rounded,
+                        title: 'Survey',
+                        subtitle: 'Review profile',
+                        onTap: onOpenSurvey,
+                      ),
+                      _QuickAccessTile(
+                        icon: Icons.settings_rounded,
+                        title: 'Settings',
+                        subtitle: 'App controls',
+                        onTap: onOpenSettings,
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+        ),
+      ),
+    );
+  }
+}
+
+class _QuickAccessTile extends StatelessWidget {
+  const _QuickAccessTile({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 156,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(24),
+        child: Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: DibhPalette.surfaceSoft.withValues(alpha: 0.84),
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.94)),
+            boxShadow: [
+              BoxShadow(
+                color: DibhPalette.primary.withValues(alpha: 0.08),
+                blurRadius: 18,
+                offset: const Offset(0, 8),
+              ),
+            ],
+          ),
+          child: Row(
             children: [
               Container(
-                padding: const EdgeInsets.all(24),
+                width: 42,
+                height: 42,
                 decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [Color(0xFF0F766E), Color(0xFF1D4ED8)],
-                  ),
-                  borderRadius: BorderRadius.circular(28),
+                  color: DibhPalette.surfaceStrong.withValues(alpha: 0.72),
+                  shape: BoxShape.circle,
                 ),
+                child: Icon(icon, color: DibhPalette.primaryDeep, size: 22),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      snapshot.userInfo.name,
+                      title,
                       style: const TextStyle(
-                        fontSize: 28,
                         fontWeight: FontWeight.w800,
-                        color: Colors.white,
+                        color: DibhPalette.textPrimary,
                       ),
                     ),
-                    const SizedBox(height: 6),
+                    const SizedBox(height: 3),
                     Text(
-                      'User ID: ${snapshot.userInfo.participantId}',
-                      style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.88),
-                        fontWeight: FontWeight.w600,
+                      subtitle,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: DibhPalette.textSecondary,
                       ),
-                    ),
-                    const SizedBox(height: 18),
-                    Wrap(
-                      spacing: 10,
-                      runSpacing: 10,
-                      children: [
-                        InfoBadge(
-                          icon: Icons.calendar_today_outlined,
-                          text:
-                              'Day ${snapshot.studyDay} of $defaultPracticePlanDays',
-                        ),
-                        InfoBadge(
-                          icon: Icons.flag_outlined,
-                          text: '$defaultDailyPracticeGoal practice sessions',
-                        ),
-                      ],
                     ),
                   ],
-                ),
-              ),
-              const SizedBox(height: 18),
-              SectionPanel(
-                title: '7-Day DIBH Practice Plan',
-                subtitle:
-                    'Keep today’s practice focused. You can reuse the saved profile and only run quick alignment before each session.',
-                child: Column(
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: MetricTile(
-                            label: 'Completed today',
-                            value:
-                                '${snapshot.completedSessionsToday} / $defaultDailyPracticeGoal',
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: MetricTile(
-                            label: 'Next session',
-                            value: 'Session ${snapshot.nextSessionIndex}',
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: MetricTile(
-                            label: 'Daily calibration',
-                            value: !baselineCompleted
-                                ? 'Baseline first'
-                                : snapshot.dailyCalibrationReady
-                                ? 'Ready'
-                                : 'Needs check',
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: MetricTile(
-                            label: 'Last alignment',
-                            value: lastAlignment == null
-                                ? 'No record'
-                                : (lastAlignment.alignmentPassed
-                                      ? 'Passed'
-                                      : 'Retry needed'),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 16),
-                    FilledButton.icon(
-                      onPressed: onStartNextSession,
-                      icon: const Icon(Icons.play_circle_outline),
-                      label: Text(
-                        baselineCompleted
-                            ? 'Start Next Session'
-                            : 'Complete Baseline First',
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    OutlinedButton.icon(
-                      onPressed: onViewTodayLog,
-                      icon: const Icon(Icons.receipt_long_outlined),
-                      label: const Text('View Today’s Log'),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 18),
-              SectionPanel(
-                title: 'Today’s Session Progress',
-                subtitle:
-                    'Each training slot keeps the session status, hold duration, RMS, and failure count together.',
-                child: Column(
-                  children: List<Widget>.generate(defaultDailyPracticeGoal, (
-                    int index,
-                  ) {
-                    final int sessionIndex = index + 1;
-                    final TrainingSessionSummary? summary = snapshot
-                        .todaySessions
-                        .where((item) => item.trainingIndex == sessionIndex)
-                        .cast<TrainingSessionSummary?>()
-                        .firstWhere((item) => item != null, orElse: () => null);
-                    final (
-                      TodaySessionVisualStatus visualStatus,
-                      String label,
-                    ) = _statusForSlot(
-                      sessionIndex,
-                    );
-                    final Color color = _statusColor(visualStatus);
-                    return Container(
-                      margin: const EdgeInsets.only(bottom: 12),
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFF8FAFC),
-                        borderRadius: BorderRadius.circular(18),
-                        border: Border.all(color: const Color(0xFFD9E3F0)),
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(
-                            _statusIcon(visualStatus),
-                            color: color,
-                            size: 26,
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'Session $sessionIndex',
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w700,
-                                    fontSize: 16,
-                                  ),
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  label,
-                                  style: TextStyle(
-                                    color: color,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                                const SizedBox(height: 6),
-                                Text(
-                                  summary == null
-                                      ? 'Duration -- • RMS -- • Failures --'
-                                      : 'Duration ${summary.bestHoldDurationSec.toStringAsFixed(2)} s • RMS ${summary.holdRmsDeg.toStringAsFixed(2)}° • Failures ${summary.failureCount}',
-                                  style: const TextStyle(color: Colors.black54),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    );
-                  }),
                 ),
               ),
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _PracticeDayDot extends StatelessWidget {
+  const _PracticeDayDot({required this.day, required this.isCurrent});
+
+  final int day;
+  final bool isCurrent;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 30,
+      height: 30,
+      decoration: BoxDecoration(
+        color: DibhPalette.primaryMuted,
+        shape: BoxShape.circle,
+        border: Border.all(
+          color: isCurrent ? Colors.black : DibhPalette.primaryMuted,
+          width: isCurrent ? 2.2 : 1,
+        ),
+      ),
+      alignment: Alignment.center,
+      child: Text(
+        '$day',
+        style: const TextStyle(
+          fontSize: 18,
+          fontWeight: FontWeight.w700,
+          color: Colors.black,
+          fontFamily: 'serif',
+        ),
+      ),
+    );
+  }
+}
+
+class _DailyGoalProgressBar extends StatelessWidget {
+  const _DailyGoalProgressBar({required this.value});
+
+  final double value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 56,
+      padding: const EdgeInsets.all(5),
+      decoration: BoxDecoration(
+        color: DibhPalette.surfaceSoft.withValues(alpha: 0.78),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.92)),
+      ),
+      child: LayoutBuilder(
+        builder: (BuildContext context, BoxConstraints constraints) {
+          final double clamped = value.clamp(0.0, 1.0);
+          final double width = constraints.maxWidth * clamped;
+          return Align(
+            alignment: Alignment.centerLeft,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 220),
+              width: width <= 0 ? 0 : width,
+              decoration: BoxDecoration(
+                gradient: DibhPalette.heroGradient,
+                borderRadius: BorderRadius.circular(999),
+              ),
+            ),
+          );
+        },
       ),
     );
   }
@@ -808,73 +984,95 @@ class TrainScreen extends StatelessWidget {
     final SessionAlignmentProfile? todayAlignment = snapshot.todayLastAlignment;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Train')),
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              SectionPanel(
-                title: 'Training Mode',
-                subtitle:
-                    'Start the next DIBH session with the reusable profile, then run only the quick placement check needed for this session.',
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      snapshot.calibrationProfile != null
-                          ? 'Active profile: ${snapshot.calibrationProfile!.calibrationProfileId}'
-                          : (hasProfile
-                                ? 'No daily calibration profile for today yet.'
-                                : 'Baseline maximum-hold assessment is still required.'),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      hasProfile
-                          ? 'Target hold: ${snapshot.participantProfile!.targetHoldSec.toStringAsFixed(2)} s'
-                          : 'Complete the 3 maximum-hold attempts first before calibration or training.',
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      todayAlignment == null
-                          ? 'No alignment check has been run today yet.'
-                          : 'Last alignment today: ${todayAlignment.alignmentPassed ? 'passed' : todayAlignment.alignmentFailureReason}',
-                    ),
-                    const SizedBox(height: 16),
-                    FilledButton.icon(
-                      onPressed: onStartNextSession,
-                      icon: const Icon(Icons.play_arrow),
-                      label: const Text('Start Next Session'),
-                    ),
-                  ],
+      body: DibhScreenBackground(
+        child: SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(22, 20, 22, 32),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                DibhProfileHeader(userInfo: snapshot.userInfo),
+                const SizedBox(height: 28),
+                const Text(
+                  'Train',
+                  style: TextStyle(
+                    fontSize: 32,
+                    fontWeight: FontWeight.w800,
+                    color: DibhPalette.textPrimary,
+                    fontFamily: 'serif',
+                  ),
                 ),
-              ),
-              const SizedBox(height: 18),
-              SectionPanel(
-                title: 'What Happens Next',
-                subtitle:
-                    'The app will reuse the saved profile and only ask for full recalibration when the placement check keeps failing.',
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: const [
-                    Text('1. Run the quick pre-session alignment check.'),
-                    SizedBox(height: 8),
-                    Text(
-                      '2. If alignment passes, continue into the session-specific confirmation step.',
-                    ),
-                    SizedBox(height: 8),
-                    Text(
-                      '3. If alignment fails, reposition the phone and retry.',
-                    ),
-                    SizedBox(height: 8),
-                    Text(
-                      '4. If alignment keeps failing, the app will require full recalibration.',
-                    ),
-                  ],
+                const SizedBox(height: 8),
+                const Text(
+                  'Use your saved DIBH profile, then run only the quick placement check needed for this session.',
+                  style: TextStyle(
+                    fontSize: 16,
+                    color: DibhPalette.textSecondary,
+                    height: 1.45,
+                  ),
                 ),
-              ),
-            ],
+                const SizedBox(height: 22),
+                SectionPanel(
+                  title: 'Training Mode',
+                  subtitle:
+                      'Start the next DIBH session with the reusable profile, then run only the quick placement check needed for this session.',
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        snapshot.calibrationProfile != null
+                            ? 'Active profile: ${snapshot.calibrationProfile!.calibrationProfileId}'
+                            : (hasProfile
+                                  ? 'No daily calibration profile for today yet.'
+                                  : 'Baseline maximum-hold assessment is still required.'),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        hasProfile
+                            ? 'Target hold: ${snapshot.participantProfile!.targetHoldSec.toStringAsFixed(2)} s'
+                            : 'Complete the 3 maximum-hold attempts first before calibration or training.',
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        todayAlignment == null
+                            ? 'No alignment check has been run today yet.'
+                            : 'Last alignment today: ${todayAlignment.alignmentPassed ? 'passed' : todayAlignment.alignmentFailureReason}',
+                      ),
+                      const SizedBox(height: 16),
+                      FilledButton.icon(
+                        onPressed: onStartNextSession,
+                        icon: const Icon(Icons.play_arrow),
+                        label: const Text('Begin Session'),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 18),
+                SectionPanel(
+                  title: 'What Happens Next',
+                  subtitle:
+                      'The app will reuse the saved profile and only ask for full recalibration when the placement check keeps failing.',
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: const [
+                      Text('1. Run the quick pre-session alignment check.'),
+                      SizedBox(height: 8),
+                      Text(
+                        '2. If alignment passes, continue into the session-specific confirmation step.',
+                      ),
+                      SizedBox(height: 8),
+                      Text(
+                        '3. If alignment fails, reposition the phone and retry.',
+                      ),
+                      SizedBox(height: 8),
+                      Text(
+                        '4. If alignment keeps failing, the app will require full recalibration.',
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -934,30 +1132,43 @@ class _ProgressScreenState extends State<ProgressScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Progress'),
-        actions: [
-          IconButton(
-            onPressed: _refreshRecords,
-            tooltip: 'Refresh progress',
-            icon: const Icon(Icons.refresh),
-          ),
-        ],
-      ),
-      body: SafeArea(
-        child: Container(
-          color: const Color(0xFFF4F7FB),
+      body: DibhScreenBackground(
+        child: SafeArea(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+                padding: const EdgeInsets.fromLTRB(22, 20, 22, 0),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    DibhProfileHeader(
+                      userInfo: widget.snapshot.userInfo,
+                      trailing: IconButton(
+                        onPressed: _refreshRecords,
+                        tooltip: 'Refresh progress',
+                        icon: const Icon(Icons.refresh_rounded),
+                        color: DibhPalette.primaryDeep,
+                      ),
+                    ),
+                    const SizedBox(height: 28),
+                    const Text(
+                      'Progress',
+                      style: TextStyle(
+                        fontSize: 32,
+                        fontWeight: FontWeight.w800,
+                        color: DibhPalette.textPrimary,
+                        fontFamily: 'serif',
+                      ),
+                    ),
+                    const SizedBox(height: 8),
                     const Text(
                       'Track your DIBH practice across sessions and days',
-                      style: TextStyle(fontSize: 15, color: Colors.black54),
+                      style: TextStyle(
+                        fontSize: 16,
+                        color: DibhPalette.textSecondary,
+                        height: 1.45,
+                      ),
                     ),
                     const SizedBox(height: 16),
                     SegmentedButton<ProgressViewTab>(
@@ -1172,7 +1383,7 @@ class _ProgressScreenState extends State<ProgressScreen> {
             'How hold duration changes from one completed session to the next.',
         points: deltaPoints,
         metricLabel: 'Duration',
-        lineColor: const Color(0xFF0F766E),
+        lineColor: DibhPalette.primaryDeep,
         isPositiveImprovement: true,
         valueForPoint: (SessionDeltaPoint point) => point.durationPctChange,
       ),
@@ -1424,9 +1635,9 @@ class _MatrixDayCell extends StatelessWidget {
       margin: const EdgeInsets.only(right: 8, bottom: 8),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: const Color(0xFFF8FAFC),
+        color: DibhPalette.surfaceSoft,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFD9E3F0)),
+        border: Border.all(color: DibhPalette.border),
       ),
       child: Text(
         label,
@@ -1447,9 +1658,9 @@ class _MatrixValueCell extends StatelessWidget {
       margin: const EdgeInsets.only(right: 8, bottom: 8),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: record == null ? const Color(0xFFF8FAFC) : Colors.white,
+        color: record == null ? DibhPalette.surfaceSoft : Colors.white,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFD9E3F0)),
+        border: Border.all(color: DibhPalette.border),
       ),
       child: record == null
           ? const Text(
@@ -1689,9 +1900,9 @@ class _PerSessionBarChart extends StatelessWidget {
   }
 
   Color get _barColor => switch (metric) {
-    PerSessionTrendMetric.duration => const Color(0xFF0F766E),
-    PerSessionTrendMetric.variance => const Color(0xFFB45309),
-    PerSessionTrendMetric.rms => const Color(0xFF2563EB),
+    PerSessionTrendMetric.duration => DibhPalette.primaryDeep,
+    PerSessionTrendMetric.variance => DibhPalette.warning,
+    PerSessionTrendMetric.rms => const Color(0xFF6D5EF6),
   };
 
   String get _metricUnit => switch (metric) {
@@ -1884,6 +2095,7 @@ class SettingsScreen extends StatelessWidget {
   const SettingsScreen({
     super.key,
     required this.snapshot,
+    required this.onEditSurvey,
     required this.onRecalibrate,
     required this.onReassessBaseline,
     required this.onExportData,
@@ -1891,6 +2103,7 @@ class SettingsScreen extends StatelessWidget {
   });
 
   final AppDashboardSnapshot snapshot;
+  final VoidCallback onEditSurvey;
   final VoidCallback onRecalibrate;
   final VoidCallback onReassessBaseline;
   final VoidCallback onExportData;
@@ -1902,70 +2115,103 @@ class SettingsScreen extends StatelessWidget {
     final DailyCalibrationProfile? profile = snapshot.calibrationProfile;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Settings')),
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              SectionPanel(
-                title: 'User Profile',
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('User: ${snapshot.userInfo.name}'),
-                    const SizedBox(height: 6),
-                    Text('Participant ID: ${snapshot.userInfo.participantId}'),
-                    const SizedBox(height: 6),
-                    Text(
-                      'Current target hold: ${participant?.targetHoldSec.toStringAsFixed(2) ?? '--'} s',
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      'Baseline maximum hold mean: ${participant?.baselineMaxHoldMeanSec.toStringAsFixed(2) ?? '--'} s',
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      'Active calibration profile: ${profile?.calibrationProfileId ?? 'None'}',
-                    ),
-                  ],
+      body: DibhScreenBackground(
+        child: SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(22, 20, 22, 32),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                DibhProfileHeader(userInfo: snapshot.userInfo),
+                const SizedBox(height: 28),
+                const Text(
+                  'Settings',
+                  style: TextStyle(
+                    fontSize: 32,
+                    fontWeight: FontWeight.w800,
+                    color: DibhPalette.textPrimary,
+                    fontFamily: 'serif',
+                  ),
                 ),
-              ),
-              const SizedBox(height: 18),
-              SectionPanel(
-                title: 'Calibration Controls',
-                subtitle:
-                    'Use these controls only when you need to refresh the reusable model or baseline target.',
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    FilledButton.tonal(
-                      onPressed: onRecalibrate,
-                      child: const Text('Recalibrate'),
-                    ),
-                    const SizedBox(height: 10),
-                    OutlinedButton(
-                      onPressed: onReassessBaseline,
-                      child: const Text('Open Page 2 / Reassess Baseline'),
-                    ),
-                    const SizedBox(height: 10),
-                    OutlinedButton(
-                      onPressed: onExportData,
-                      child: const Text('Export Data'),
-                    ),
-                    const SizedBox(height: 10),
-                    FilledButton(
-                      onPressed: onSwitchUser,
-                      style: FilledButton.styleFrom(
-                        backgroundColor: const Color(0xFFB42318),
+                const SizedBox(height: 8),
+                const Text(
+                  'Manage the participant profile, baseline target, and calibration controls.',
+                  style: TextStyle(
+                    fontSize: 16,
+                    color: DibhPalette.textSecondary,
+                    height: 1.45,
+                  ),
+                ),
+                const SizedBox(height: 22),
+                SectionPanel(
+                  title: 'User Profile',
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('User: ${snapshot.userInfo.name}'),
+                      const SizedBox(height: 6),
+                      Text(
+                        'Participant ID: ${snapshot.userInfo.participantId}',
                       ),
-                      child: const Text('Switch User'),
-                    ),
-                  ],
+                      const SizedBox(height: 6),
+                      Text(
+                        'Current target hold: ${participant?.targetHoldSec.toStringAsFixed(2) ?? '--'} s',
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'Baseline maximum hold mean: ${participant?.baselineMaxHoldMeanSec.toStringAsFixed(2) ?? '--'} s',
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'Active calibration profile: ${profile?.calibrationProfileId ?? 'None'}',
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'Onboarding survey: ${participant?.hasCompletedDemographicSurvey == true ? 'Completed' : 'Needs review'}',
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            ],
+                const SizedBox(height: 18),
+                SectionPanel(
+                  title: 'Calibration Controls',
+                  subtitle:
+                      'Use these controls only when you need to refresh the reusable model or baseline target.',
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      FilledButton.tonal(
+                        onPressed: onEditSurvey,
+                        child: const Text('Review Onboarding Survey'),
+                      ),
+                      const SizedBox(height: 10),
+                      FilledButton.tonal(
+                        onPressed: onRecalibrate,
+                        child: const Text('Recalibrate'),
+                      ),
+                      const SizedBox(height: 10),
+                      OutlinedButton(
+                        onPressed: onReassessBaseline,
+                        child: const Text('Open Page 2 / Reassess Baseline'),
+                      ),
+                      const SizedBox(height: 10),
+                      OutlinedButton(
+                        onPressed: onExportData,
+                        child: const Text('Export Data'),
+                      ),
+                      const SizedBox(height: 10),
+                      FilledButton(
+                        onPressed: onSwitchUser,
+                        style: FilledButton.styleFrom(
+                          backgroundColor: const Color(0xFFB42318),
+                        ),
+                        child: const Text('Switch User'),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

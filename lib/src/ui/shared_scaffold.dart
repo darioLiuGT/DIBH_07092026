@@ -1,5 +1,204 @@
 import 'package:dibh_demo/src/app_dependencies.dart';
 import 'package:dibh_demo/src/core/models.dart';
+import 'package:dibh_demo/src/ui/app_palette.dart';
+
+String formatDibhTodayLabel(DateTime date) {
+  const List<String> months = <String>[
+    'January',
+    'February',
+    'March',
+    'April',
+    'May',
+    'June',
+    'July',
+    'August',
+    'September',
+    'October',
+    'November',
+    'December',
+  ];
+  return 'Today, ${months[date.month - 1]} ${date.day}';
+}
+
+class DibhScreenBackground extends StatelessWidget {
+  const DibhScreenBackground({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: Container(
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: <Color>[
+                  Color(0xFFFFFDFC),
+                  Color(0xFFFDF4EA),
+                  Color(0xFFFFFEFD),
+                ],
+              ),
+            ),
+          ),
+        ),
+        Positioned(
+          top: 110,
+          left: 28,
+          right: 28,
+          child: IgnorePointer(
+            child: Container(
+              height: 520,
+              decoration: BoxDecoration(
+                gradient: RadialGradient(
+                  colors: <Color>[
+                    DibhPalette.primary.withValues(alpha: 0.30),
+                    DibhPalette.primaryMuted.withValues(alpha: 0.0),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+        child,
+      ],
+    );
+  }
+}
+
+class DibhProfileHeader extends StatelessWidget {
+  const DibhProfileHeader({
+    super.key,
+    required this.userInfo,
+    this.trailing,
+    this.date,
+  });
+
+  final UserRegistration userInfo;
+  final Widget? trailing;
+  final DateTime? date;
+
+  @override
+  Widget build(BuildContext context) {
+    final DateTime value = date ?? DateTime.now();
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(
+          child: RichText(
+            text: TextSpan(
+              style: Theme.of(context).textTheme.headlineLarge?.copyWith(
+                color: DibhPalette.textPrimary,
+                fontWeight: FontWeight.w800,
+                fontFamily: 'serif',
+                height: 1.0,
+              ),
+              children: [
+                TextSpan(text: userInfo.name),
+                TextSpan(
+                  text: ' (UserID: ${userInfo.participantId})',
+                  style: const TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w500,
+                    color: DibhPalette.textSecondary,
+                    fontFamily: null,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(width: 12),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Text(
+              formatDibhTodayLabel(value),
+              style: const TextStyle(
+                color: DibhPalette.textPrimary,
+                fontWeight: FontWeight.w500,
+                fontSize: 18,
+              ),
+            ),
+            if (trailing != null) ...[const SizedBox(height: 10), trailing!],
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class DibhPrimaryPillButton extends StatelessWidget {
+  const DibhPrimaryPillButton({
+    super.key,
+    required this.label,
+    required this.onPressed,
+    this.icon = Icons.arrow_forward_rounded,
+    this.fillColor = Colors.black,
+    this.foregroundColor = DibhPalette.primary,
+  });
+
+  final String label;
+  final VoidCallback? onPressed;
+  final IconData icon;
+  final Color fillColor;
+  final Color foregroundColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final bool enabled = onPressed != null;
+    return InkWell(
+      onTap: onPressed,
+      borderRadius: BorderRadius.circular(999),
+      child: AnimatedOpacity(
+        duration: const Duration(milliseconds: 180),
+        opacity: enabled ? 1.0 : 0.5,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
+          decoration: BoxDecoration(
+            color: fillColor,
+            borderRadius: BorderRadius.circular(999),
+            boxShadow: <BoxShadow>[
+              BoxShadow(
+                color: fillColor.withValues(alpha: 0.14),
+                blurRadius: 22,
+                offset: const Offset(0, 10),
+              ),
+            ],
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child: Text(
+                  label,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: foregroundColor,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 18,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 14),
+              Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(color: foregroundColor, width: 1.6),
+                ),
+                child: Icon(icon, color: foregroundColor, size: 24),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 class GuidedPageScaffold extends StatelessWidget {
   final String appBarTitle;
@@ -28,188 +227,83 @@ class GuidedPageScaffold extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(appBarTitle), actions: appBarActions),
-      body: Stack(
-        children: [
-          Container(
-            decoration: const BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [Color(0xFFF4F7FB), Color(0xFFEAF3F2), Color(0xFFF9FBFD)],
+      appBar: AppBar(
+        title: Text(appBarTitle),
+        actions: appBarActions,
+        backgroundColor: Colors.transparent,
+      ),
+      extendBodyBehindAppBar: true,
+      body: DibhScreenBackground(
+        child: Stack(
+          children: [
+            if (overlayColor != null && overlayOpacity > 0)
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: Container(
+                    color: overlayColor!.withValues(alpha: overlayOpacity),
+                  ),
+                ),
               ),
-            ),
-            child: SafeArea(
+            SafeArea(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.all(20),
+                padding: const EdgeInsets.fromLTRB(22, 28, 22, 28),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Container(
-                      padding: const EdgeInsets.all(22),
-                      decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                          colors: [Color(0xFF0F766E), Color(0xFF1D4ED8)],
+                    if (userInfo != null) ...[
+                      DibhProfileHeader(userInfo: userInfo!),
+                      const SizedBox(height: 22),
+                    ],
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 6,
                         ),
-                        borderRadius: BorderRadius.circular(28),
-                        boxShadow: [
-                          BoxShadow(
-                            color: const Color(0xFF0F172A).withValues(alpha: 0.12),
-                            blurRadius: 24,
-                            offset: const Offset(0, 14),
+                        decoration: BoxDecoration(
+                          color: DibhPalette.surfaceStrong.withValues(
+                            alpha: 0.72,
                           ),
-                        ],
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 6,
-                            ),
-                            decoration: BoxDecoration(
-                              color: Colors.white.withValues(alpha: 0.14),
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                            child: Text(
-                              stepLabel,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          stepLabel,
+                          style: const TextStyle(
+                            color: DibhPalette.primaryDeep,
+                            fontWeight: FontWeight.w700,
                           ),
-                          const SizedBox(height: 14),
-                          Text(
-                            title,
-                            style: const TextStyle(
-                              fontSize: 28,
-                              fontWeight: FontWeight.w800,
-                              color: Colors.white,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            subtitle,
-                            style: TextStyle(
-                              fontSize: 15,
-                              color: Colors.white.withValues(alpha: 0.88),
-                              height: 1.45,
-                            ),
-                          ),
-                          if (userInfo != null) ...[
-                            const SizedBox(height: 18),
-                            Wrap(
-                              spacing: 10,
-                              runSpacing: 10,
-                              children: [
-                                InfoBadge(
-                                  icon: Icons.person_outline,
-                                  text: userInfo!.name,
-                                ),
-                                InfoBadge(
-                                  icon: Icons.badge_outlined,
-                                  text: userInfo!.participantId,
-                                ),
-                              ],
-                            ),
-                          ],
-                        ],
+                        ),
                       ),
                     ),
                     const SizedBox(height: 18),
+                    Text(
+                      title,
+                      style: const TextStyle(
+                        fontSize: 28,
+                        fontWeight: FontWeight.w800,
+                        color: DibhPalette.textPrimary,
+                        height: 1.05,
+                        fontFamily: 'serif',
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      subtitle,
+                      style: const TextStyle(
+                        fontSize: 16,
+                        color: DibhPalette.textSecondary,
+                        height: 1.5,
+                      ),
+                    ),
+                    const SizedBox(height: 24),
                     ...children,
                   ],
                 ),
               ),
             ),
-          ),
-          IgnorePointer(
-            ignoring: true,
-            child: _PulsingPageOverlay(
-              color: overlayColor,
-              maxOpacity: overlayOpacity,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _PulsingPageOverlay extends StatefulWidget {
-  const _PulsingPageOverlay({required this.color, required this.maxOpacity});
-
-  final Color? color;
-  final double maxOpacity;
-
-  @override
-  State<_PulsingPageOverlay> createState() => _PulsingPageOverlayState();
-}
-
-class _PulsingPageOverlayState extends State<_PulsingPageOverlay>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
-  late final Animation<double> _pulse;
-
-  bool get _isEnabled =>
-      widget.color != null && widget.maxOpacity > 0.0;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 520),
-    );
-    _pulse = CurvedAnimation(parent: _controller, curve: Curves.easeInOut);
-    _syncAnimation();
-  }
-
-  @override
-  void didUpdateWidget(covariant _PulsingPageOverlay oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.color != widget.color ||
-        oldWidget.maxOpacity != widget.maxOpacity) {
-      _syncAnimation();
-    }
-  }
-
-  void _syncAnimation() {
-    if (_isEnabled) {
-      if (!_controller.isAnimating) {
-        _controller.repeat(reverse: true);
-      }
-    } else {
-      _controller
-        ..stop()
-        ..value = 0.0;
-    }
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (!_isEnabled) {
-      return const SizedBox.expand();
-    }
-    return AnimatedBuilder(
-      animation: _pulse,
-      builder: (BuildContext context, Widget? child) {
-        final double opacity =
-            widget.maxOpacity * (0.55 + (_pulse.value * 0.45));
-        return Opacity(opacity: opacity, child: child);
-      },
-      child: SizedBox.expand(
-        child: Container(color: widget.color),
+          ],
+        ),
       ),
     );
   }
@@ -232,12 +326,12 @@ class SectionPanel extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: DibhPalette.surface,
         borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: const Color(0xFFD9E3F0)),
+        border: Border.all(color: DibhPalette.border),
         boxShadow: [
           BoxShadow(
-            color: const Color(0xFF0F172A).withValues(alpha: 0.04),
+            color: DibhPalette.primary.withValues(alpha: 0.07),
             blurRadius: 18,
             offset: const Offset(0, 8),
           ),
@@ -248,13 +342,20 @@ class SectionPanel extends StatelessWidget {
         children: [
           Text(
             title,
-            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+            style: const TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
+              color: DibhPalette.textPrimary,
+            ),
           ),
           if (subtitle != null) ...[
             const SizedBox(height: 6),
             Text(
               subtitle!,
-              style: const TextStyle(fontSize: 14, color: Colors.black54),
+              style: const TextStyle(
+                fontSize: 14,
+                color: DibhPalette.textSecondary,
+              ),
             ),
           ],
           const SizedBox(height: 14),
@@ -282,27 +383,37 @@ class MetricTile extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: const Color(0xFFF8FAFC),
+        color: DibhPalette.surfaceSoft,
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: const Color(0xFFD9E3F0)),
+        border: Border.all(color: DibhPalette.border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             label,
-            style: const TextStyle(fontSize: 12, color: Colors.black54),
+            style: const TextStyle(
+              fontSize: 12,
+              color: DibhPalette.textSecondary,
+            ),
           ),
           const SizedBox(height: 6),
           Text(
             value,
-            style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700),
+            style: const TextStyle(
+              fontSize: 24,
+              fontWeight: FontWeight.w700,
+              color: DibhPalette.textPrimary,
+            ),
           ),
           if (subtitle != null) ...[
             const SizedBox(height: 4),
             Text(
               subtitle!,
-              style: const TextStyle(fontSize: 12, color: Colors.black45),
+              style: const TextStyle(
+                fontSize: 12,
+                color: DibhPalette.textSecondary,
+              ),
             ),
           ],
         ],
@@ -322,19 +433,19 @@ class InfoBadge extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.14),
+        color: Colors.white.withValues(alpha: 0.30),
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.20)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 18, color: Colors.white),
+          Icon(icon, size: 18, color: DibhPalette.primaryDeep),
           const SizedBox(width: 8),
           Text(
             text,
             style: const TextStyle(
-              color: Colors.white,
+              color: DibhPalette.primaryDeep,
               fontWeight: FontWeight.w600,
             ),
           ),

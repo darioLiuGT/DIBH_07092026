@@ -36,6 +36,248 @@ class PersistedUserSession {
   }
 }
 
+class ParticipantDemographicSurvey {
+  final DateTime completedAt;
+  final String? age;
+  final String? heightCm;
+  final String? weightKg;
+  final String? smokingStatus;
+  final String? weeklyActivityLevel;
+  final List<String> practicedActivities;
+  final String? practicedActivitiesOther;
+  final String? affectedBreastSide;
+  final String? treatmentProcess;
+  final List<String> treatmentHistory;
+  final String? treatmentHistoryOther;
+  final String? breathingOrLungConditions;
+  final List<String> discomfortTriggers;
+  final String? discomfortTriggersOther;
+  final List<String> currentSymptoms;
+  final String? dibhExperience;
+  final String? clinicianInstructionsStatus;
+  final List<String> clinicianInstructionDetails;
+  final String? comfortableHoldEstimate;
+  final int? breathHoldConfidence;
+  final int? fatigueLevel;
+  final int? painLevel;
+  final int? shortnessOfBreathLevel;
+  final int? stressLevel;
+  final int? sleepQualityLevel;
+
+  const ParticipantDemographicSurvey({
+    required this.completedAt,
+    this.age,
+    this.heightCm,
+    this.weightKg,
+    this.smokingStatus,
+    this.weeklyActivityLevel,
+    this.practicedActivities = const <String>[],
+    this.practicedActivitiesOther,
+    this.affectedBreastSide,
+    this.treatmentProcess,
+    this.treatmentHistory = const <String>[],
+    this.treatmentHistoryOther,
+    this.breathingOrLungConditions,
+    this.discomfortTriggers = const <String>[],
+    this.discomfortTriggersOther,
+    this.currentSymptoms = const <String>[],
+    this.dibhExperience,
+    this.clinicianInstructionsStatus,
+    this.clinicianInstructionDetails = const <String>[],
+    this.comfortableHoldEstimate,
+    this.breathHoldConfidence,
+    this.fatigueLevel,
+    this.painLevel,
+    this.shortnessOfBreathLevel,
+    this.stressLevel,
+    this.sleepQualityLevel,
+  });
+
+  ParticipantDemographicSurvey copyWith({
+    DateTime? completedAt,
+    Object? age = _participantFieldUnchanged,
+    Object? heightCm = _participantFieldUnchanged,
+    Object? weightKg = _participantFieldUnchanged,
+    Object? smokingStatus = _participantFieldUnchanged,
+    Object? weeklyActivityLevel = _participantFieldUnchanged,
+    List<String>? practicedActivities,
+    Object? practicedActivitiesOther = _participantFieldUnchanged,
+    Object? affectedBreastSide = _participantFieldUnchanged,
+    Object? treatmentProcess = _participantFieldUnchanged,
+    List<String>? treatmentHistory,
+    Object? treatmentHistoryOther = _participantFieldUnchanged,
+    Object? breathingOrLungConditions = _participantFieldUnchanged,
+    List<String>? discomfortTriggers,
+    Object? discomfortTriggersOther = _participantFieldUnchanged,
+    List<String>? currentSymptoms,
+    Object? dibhExperience = _participantFieldUnchanged,
+    Object? clinicianInstructionsStatus = _participantFieldUnchanged,
+    List<String>? clinicianInstructionDetails,
+    Object? comfortableHoldEstimate = _participantFieldUnchanged,
+    Object? breathHoldConfidence = _participantFieldUnchanged,
+    Object? fatigueLevel = _participantFieldUnchanged,
+    Object? painLevel = _participantFieldUnchanged,
+    Object? shortnessOfBreathLevel = _participantFieldUnchanged,
+    Object? stressLevel = _participantFieldUnchanged,
+    Object? sleepQualityLevel = _participantFieldUnchanged,
+  }) {
+    return ParticipantDemographicSurvey(
+      completedAt: completedAt ?? this.completedAt,
+      age: identical(age, _participantFieldUnchanged)
+          ? this.age
+          : age as String?,
+      heightCm: identical(heightCm, _participantFieldUnchanged)
+          ? this.heightCm
+          : heightCm as String?,
+      weightKg: identical(weightKg, _participantFieldUnchanged)
+          ? this.weightKg
+          : weightKg as String?,
+      smokingStatus: identical(smokingStatus, _participantFieldUnchanged)
+          ? this.smokingStatus
+          : smokingStatus as String?,
+      weeklyActivityLevel:
+          identical(weeklyActivityLevel, _participantFieldUnchanged)
+          ? this.weeklyActivityLevel
+          : weeklyActivityLevel as String?,
+      practicedActivities:
+          practicedActivities ?? List<String>.from(this.practicedActivities),
+      practicedActivitiesOther:
+          identical(practicedActivitiesOther, _participantFieldUnchanged)
+          ? this.practicedActivitiesOther
+          : practicedActivitiesOther as String?,
+      affectedBreastSide:
+          identical(affectedBreastSide, _participantFieldUnchanged)
+          ? this.affectedBreastSide
+          : affectedBreastSide as String?,
+      treatmentProcess: identical(treatmentProcess, _participantFieldUnchanged)
+          ? this.treatmentProcess
+          : treatmentProcess as String?,
+      treatmentHistory:
+          treatmentHistory ?? List<String>.from(this.treatmentHistory),
+      treatmentHistoryOther:
+          identical(treatmentHistoryOther, _participantFieldUnchanged)
+          ? this.treatmentHistoryOther
+          : treatmentHistoryOther as String?,
+      breathingOrLungConditions:
+          identical(breathingOrLungConditions, _participantFieldUnchanged)
+          ? this.breathingOrLungConditions
+          : breathingOrLungConditions as String?,
+      discomfortTriggers:
+          discomfortTriggers ?? List<String>.from(this.discomfortTriggers),
+      discomfortTriggersOther:
+          identical(discomfortTriggersOther, _participantFieldUnchanged)
+          ? this.discomfortTriggersOther
+          : discomfortTriggersOther as String?,
+      currentSymptoms:
+          currentSymptoms ?? List<String>.from(this.currentSymptoms),
+      dibhExperience: identical(dibhExperience, _participantFieldUnchanged)
+          ? this.dibhExperience
+          : dibhExperience as String?,
+      clinicianInstructionsStatus:
+          identical(clinicianInstructionsStatus, _participantFieldUnchanged)
+          ? this.clinicianInstructionsStatus
+          : clinicianInstructionsStatus as String?,
+      clinicianInstructionDetails:
+          clinicianInstructionDetails ??
+          List<String>.from(this.clinicianInstructionDetails),
+      comfortableHoldEstimate:
+          identical(comfortableHoldEstimate, _participantFieldUnchanged)
+          ? this.comfortableHoldEstimate
+          : comfortableHoldEstimate as String?,
+      breathHoldConfidence:
+          identical(breathHoldConfidence, _participantFieldUnchanged)
+          ? this.breathHoldConfidence
+          : breathHoldConfidence as int?,
+      fatigueLevel: identical(fatigueLevel, _participantFieldUnchanged)
+          ? this.fatigueLevel
+          : fatigueLevel as int?,
+      painLevel: identical(painLevel, _participantFieldUnchanged)
+          ? this.painLevel
+          : painLevel as int?,
+      shortnessOfBreathLevel:
+          identical(shortnessOfBreathLevel, _participantFieldUnchanged)
+          ? this.shortnessOfBreathLevel
+          : shortnessOfBreathLevel as int?,
+      stressLevel: identical(stressLevel, _participantFieldUnchanged)
+          ? this.stressLevel
+          : stressLevel as int?,
+      sleepQualityLevel:
+          identical(sleepQualityLevel, _participantFieldUnchanged)
+          ? this.sleepQualityLevel
+          : sleepQualityLevel as int?,
+    );
+  }
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'completedAt': completedAt.toIso8601String(),
+      'age': age,
+      'heightCm': heightCm,
+      'weightKg': weightKg,
+      'smokingStatus': smokingStatus,
+      'weeklyActivityLevel': weeklyActivityLevel,
+      'practicedActivities': practicedActivities,
+      'practicedActivitiesOther': practicedActivitiesOther,
+      'affectedBreastSide': affectedBreastSide,
+      'treatmentProcess': treatmentProcess,
+      'treatmentHistory': treatmentHistory,
+      'treatmentHistoryOther': treatmentHistoryOther,
+      'breathingOrLungConditions': breathingOrLungConditions,
+      'discomfortTriggers': discomfortTriggers,
+      'discomfortTriggersOther': discomfortTriggersOther,
+      'currentSymptoms': currentSymptoms,
+      'dibhExperience': dibhExperience,
+      'clinicianInstructionsStatus': clinicianInstructionsStatus,
+      'clinicianInstructionDetails': clinicianInstructionDetails,
+      'comfortableHoldEstimate': comfortableHoldEstimate,
+      'breathHoldConfidence': breathHoldConfidence,
+      'fatigueLevel': fatigueLevel,
+      'painLevel': painLevel,
+      'shortnessOfBreathLevel': shortnessOfBreathLevel,
+      'stressLevel': stressLevel,
+      'sleepQualityLevel': sleepQualityLevel,
+    };
+  }
+
+  factory ParticipantDemographicSurvey.fromJson(Map<String, dynamic> json) {
+    List<String> asStringList(String key) {
+      return (json[key] as List<dynamic>? ?? const <dynamic>[])
+          .map((dynamic value) => value.toString())
+          .toList();
+    }
+
+    return ParticipantDemographicSurvey(
+      completedAt: DateTime.parse(json['completedAt'] as String),
+      age: json['age'] as String?,
+      heightCm: json['heightCm'] as String?,
+      weightKg: json['weightKg'] as String?,
+      smokingStatus: json['smokingStatus'] as String?,
+      weeklyActivityLevel: json['weeklyActivityLevel'] as String?,
+      practicedActivities: asStringList('practicedActivities'),
+      practicedActivitiesOther: json['practicedActivitiesOther'] as String?,
+      affectedBreastSide: json['affectedBreastSide'] as String?,
+      treatmentProcess: json['treatmentProcess'] as String?,
+      treatmentHistory: asStringList('treatmentHistory'),
+      treatmentHistoryOther: json['treatmentHistoryOther'] as String?,
+      breathingOrLungConditions: json['breathingOrLungConditions'] as String?,
+      discomfortTriggers: asStringList('discomfortTriggers'),
+      discomfortTriggersOther: json['discomfortTriggersOther'] as String?,
+      currentSymptoms: asStringList('currentSymptoms'),
+      dibhExperience: json['dibhExperience'] as String?,
+      clinicianInstructionsStatus:
+          json['clinicianInstructionsStatus'] as String?,
+      clinicianInstructionDetails: asStringList('clinicianInstructionDetails'),
+      comfortableHoldEstimate: json['comfortableHoldEstimate'] as String?,
+      breathHoldConfidence: json['breathHoldConfidence'] as int?,
+      fatigueLevel: json['fatigueLevel'] as int?,
+      painLevel: json['painLevel'] as int?,
+      shortnessOfBreathLevel: json['shortnessOfBreathLevel'] as int?,
+      stressLevel: json['stressLevel'] as int?,
+      sleepQualityLevel: json['sleepQualityLevel'] as int?,
+    );
+  }
+}
+
 class ParticipantProfile {
   final String participantId;
   final String displayName;
@@ -51,6 +293,7 @@ class ParticipantProfile {
   final double preferredHapticPitchHz;
   final String preferredFusionAxis;
   final bool preferredInvertFusionSign;
+  final ParticipantDemographicSurvey? demographicSurvey;
 
   const ParticipantProfile({
     required this.participantId,
@@ -67,6 +310,7 @@ class ParticipantProfile {
     required this.preferredHapticPitchHz,
     required this.preferredFusionAxis,
     required this.preferredInvertFusionSign,
+    required this.demographicSurvey,
   });
 
   bool get hasBaselineSetup =>
@@ -77,6 +321,8 @@ class ParticipantProfile {
 
   bool get hasBaselineProgress =>
       maxHoldAttemptsCompleted > 0 || baselineStatus == 'in_progress';
+
+  bool get hasCompletedDemographicSurvey => demographicSurvey != null;
 
   ParticipantProfile copyWith({
     String? displayName,
@@ -92,6 +338,7 @@ class ParticipantProfile {
     double? preferredHapticPitchHz,
     String? preferredFusionAxis,
     bool? preferredInvertFusionSign,
+    Object? demographicSurvey = _participantFieldUnchanged,
   }) {
     return ParticipantProfile(
       participantId: participantId,
@@ -117,6 +364,10 @@ class ParticipantProfile {
       preferredFusionAxis: preferredFusionAxis ?? this.preferredFusionAxis,
       preferredInvertFusionSign:
           preferredInvertFusionSign ?? this.preferredInvertFusionSign,
+      demographicSurvey:
+          identical(demographicSurvey, _participantFieldUnchanged)
+          ? this.demographicSurvey
+          : demographicSurvey as ParticipantDemographicSurvey?,
     );
   }
 
@@ -136,6 +387,7 @@ class ParticipantProfile {
       'preferredHapticPitchHz': preferredHapticPitchHz,
       'preferredFusionAxis': preferredFusionAxis,
       'preferredInvertFusionSign': preferredInvertFusionSign,
+      'demographicSurvey': demographicSurvey?.toJson(),
     };
   }
 
@@ -169,6 +421,12 @@ class ParticipantProfile {
       preferredFusionAxis: json['preferredFusionAxis'] as String? ?? 'X',
       preferredInvertFusionSign:
           json['preferredInvertFusionSign'] as bool? ?? false,
+      demographicSurvey:
+          (json['demographicSurvey'] as Map<String, dynamic>?) == null
+          ? null
+          : ParticipantDemographicSurvey.fromJson(
+              json['demographicSurvey'] as Map<String, dynamic>,
+            ),
     );
   }
 }
